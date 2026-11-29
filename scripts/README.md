@@ -1,5 +1,27 @@
 # Transfer from source positions 50/100/150
 
+To finish interrupted jobs with a larger context budget:
+
+```bash
+python scripts/continue_transfer_suite.py \
+  --previous-suite /path/to/checkpoint-transfer \
+  --output-dir /path/to/checkpoint-transfer-192k \
+  --max-input-tokens 196608 --devices cuda:0 cuda:1 cuda:2
+```
+
+Completed episodes are reused only after checking the exact manifest, source,
+history, inference settings, episode outcomes, and model identity. Both runs
+must use `context_overflow: error`, and the new input limit cannot be smaller.
+This makes reuse valid: inputs that completed under the old limit were never
+truncated, so increasing the limit does not change them. The interrupted episode
+restarts from its beginning with its original per-task seed. Old artifacts remain
+unchanged; new provenance records the old limit and reused episode count.
+`combined_results.json` merges references to the 27 unchanged results and the
+three completed continuations, with each evaluation's context limit explicit.
+
+For a single job, `alfworld.continual.transfer` accepts `--max-input-tokens` and
+`--continue-from OLD_EVALUATION` alongside a fresh `--output-dir`.
+
 ```bash
 python scripts/run_checkpoint_transfer_suite.py \
   --icl-source /path/to/heat200/icl-seed42-repeat1 \

@@ -3,12 +3,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from alfworld.continual.config import Config
 from alfworld.continual.logging import commit_checkpoint, run_lock
 from alfworld.continual.model import MockBackend
 from alfworld.continual.stream import digest
-from alfworld.continual.transfer import TARGET_TASKS, evaluate, prepare
+from alfworld.continual.transfer import TARGET_TASKS, continuation_rows, evaluate, prepare
 
 
 class Env:
@@ -43,6 +44,60 @@ class Backend(MockBackend):
 
 
 class TransferTests(unittest.TestCase):
+    def test_continue_with_larger_context_reuses_prefix_and_preserves_episode_seed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old = root / 'old'
+            config = Config(method='icl', output_dir=str(old))
+            config.model.backend = 'mock'
+            config.model.context_overflow = 'error'
+            config.stream.split = 'valid_unseen'
+            history = [[{'role': 'user', 'content': 'fixed heat demonstration'}]]
+            provenance = {'protocol': 'frozen_test', 'source_method': 'icl', 'source_position': 50,
+                          'target_task': 'clean_place', 'history_sources': []}
+            manifest = {'episodes': [
+                {'episode_id': f'clean-{i}', 'game': f'{i}/game.tw-pddl',
+                 'task_type': 'pick_clean_then_place_in_recep', 'floor_plan': 'FloorPlan10',
+                 'room_seen_in_source': True} for i in range(3)]}
+
+            class InterruptedBackend(Backend):
+                def generate(self, messages, **kwargs):
+                    if len(self.contexts) == 1:
+                        raise ValueError('Input exceeds context limit')
+                    return super().generate(messages, **kwargs)
+
+            with self.assertRaisesRegex(ValueError, 'exceeds context'):
+                evaluate(config, manifest, history, provenance,
+                         backend_factory=InterruptedBackend, env_factory=Env)
+            old_results = (old / 'results.json').read_bytes()
+            new = copy.deepcopy(config)
+            new.output_dir = str(root / 'continued')
+            new.model.max_input_tokens = 196608
+            backend = Backend(new)
+            with patch('alfworld.continual.transfer.seed_all') as seed:
+                summary = evaluate(new, manifest, history, provenance, backend_factory=lambda _: backend,
+                                   env_factory=Env, continue_from=old)
+            self.assertEqual(summary['episodes'], 3)
+            self.assertEqual(len(backend.contexts), 2)
+            self.assertEqual([call.args[0] for call in seed.call_args_list], [42, 43, 44])
+            self.assertIn('clean-1', json.dumps(backend.contexts[0]))
+            self.assertNotIn('clean-0', json.dumps(backend.contexts[0]))
+            self.assertIn('fixed heat demonstration', json.dumps(backend.contexts[0]))
+            self.assertEqual((old / 'results.json').read_bytes(), old_results)
+            rows = json.loads((Path(new.output_dir) / 'results.json').read_text())
+            self.assertTrue((Path(new.output_dir) / rows[0]['attempt_dir'] / 'episode.json').is_file())
+            self.assertEqual([r['position'] for r in rows], [0, 1, 2])
+            modified = copy.deepcopy(new)
+            modified.max_steps += 1
+            with self.assertRaisesRegex(ValueError, 'configuration differs'):
+                continuation_rows(old, modified, manifest, history, provenance)
+            modified = copy.deepcopy(new)
+            modified.model.max_input_tokens = 100
+            with self.assertRaisesRegex(ValueError, 'larger input limit'):
+                continuation_rows(old, modified, manifest, history, provenance)
+            with self.assertRaisesRegex(ValueError, 'history differs'):
+                continuation_rows(old, new, manifest, [], provenance)
+
     def test_prepare_targets_are_disjoint_and_preserve_source_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

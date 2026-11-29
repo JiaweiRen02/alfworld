@@ -9,7 +9,8 @@ ASCENT loads the matching retained checkpoint without source history.
 Neither method retains test episodes or updates parameters. Room-level scores
 separate rooms present in heat200 from rooms new to heat200.
 Source checkpoints are trusted local pickle files. Use a fresh output directory;
-partial results are persisted per episode, but resuming is not supported.
+--continue-from reuses completed frozen episodes in a fresh output directory;
+it permits raising --max-input-tokens while retaining all other semantics.
 """
 import argparse
 import copy
@@ -46,7 +47,7 @@ class FrozenMethod(Method):
 
 
 def prepare(source, output, *, device=None, data_dir=None, target_task="clean_place",
-            source_position=200):
+            source_position=200, max_input_tokens=None):
     if (isinstance(source_position, bool) or not isinstance(source_position, int)
             or not 1 <= source_position <= 200):
         raise ValueError("source_position must be an integer in 1..200")
@@ -112,6 +113,8 @@ def prepare(source, output, *, device=None, data_dir=None, target_task="clean_pl
     config.stream.seed = 42
     # Never silently drop the source demonstrations in a frozen ICL comparison.
     config.model.context_overflow = "error"
+    if max_input_tokens is not None:
+        config.model.max_input_tokens = max_input_tokens
     if device:
         config.model.device = device
         config.model.devices = []
@@ -140,9 +143,54 @@ def prepare(source, output, *, device=None, data_dir=None, target_task="clean_pl
         "history_positions": list(range(max(1, source_position - 2), source_position + 1)) if history else [],
         "history_sources": history_sources, "history_episodes": len(history),
         "parameter_updates": False, "test_history_retention": False,
+        "max_input_tokens": config.model.max_input_tokens,
         "source_rooms": sorted(source_rooms), "test_episodes": len(manifest["episodes"]),
     }
     return config, manifest, history, provenance
+
+
+def continuation_rows(previous, config, manifest, history, provenance):
+    """Validate reuse: with error-on-overflow, a larger cap cannot alter completed inputs."""
+    previous = Path(previous).resolve()
+    output = Path(config.output_dir).resolve()
+    if previous == output or previous in output.parents or output in previous.parents:
+        raise ValueError("Continuation output must be separate from the previous evaluation")
+    old = json.loads((previous / "config.json").read_text())
+    expected = config.to_dict()
+    old.setdefault("checkpoint_keep_positions", [])
+    old_limit = old["model"]["max_input_tokens"]
+    if (old["model"]["context_overflow"] != "error" or config.model.context_overflow != "error"
+            or config.model.max_input_tokens < old_limit):
+        raise ValueError("Continuation requires error-on-overflow and an equal or larger input limit")
+    old["output_dir"] = expected["output_dir"]
+    for key in ("device", "devices", "gpu_memory_gib", "max_input_tokens"):
+        old["model"][key] = expected["model"][key]
+    if old != expected:
+        raise ValueError("Continuation configuration differs beyond placement and input limit")
+    if json.loads((previous / "manifest.json").read_text()) != manifest:
+        raise ValueError("Continuation manifest differs")
+    if json.loads((previous / "frozen_history.json").read_text()) != history:
+        raise ValueError("Continuation frozen history differs")
+    prior = json.loads((previous / "provenance.json").read_text())
+    for key in ("protocol", "source_run", "source_method", "source_position", "source_checkpoint",
+                "source_checkpoint_sha256", "history_sources", "target_task"):
+        if prior.get(key) != provenance.get(key):
+            raise ValueError(f"Continuation source differs: {key}")
+    rows = json.loads((previous / "results.json").read_text())
+    if len(rows) > len(manifest["episodes"]):
+        raise ValueError("Continuation has too many completed episodes")
+    for index, row in enumerate(rows):
+        if row["position"] != index or row["episode_id"] != manifest["episodes"][index]["episode_id"]:
+            raise ValueError("Continuation results are not a contiguous manifest prefix")
+        episode = previous / row["attempt_dir"] / "episode.json"
+        saved = json.loads(episode.read_text())
+        if saved["episode_id"] != row["episode_id"] or any(
+                saved["outcome"][key] != row[key] for key in saved["outcome"]):
+            raise ValueError("Continuation episode outcome differs from results")
+        row["attempt_dir"] = str(Path("inherited") / row["attempt_dir"])
+    return rows, {"previous_eval": str(previous), "previous_max_input_tokens": old_limit,
+                  "results_sha256": digest(previous / "results.json"),
+                  "reused_completed_episodes": len(rows), "replay_from_position": len(rows)}
 
 
 def summarize(rows, provenance):
@@ -162,15 +210,24 @@ def summarize(rows, provenance):
 
 
 def evaluate(config, manifest, history, provenance, *, backend_factory=make_backend,
-             env_factory=TextEnvironment):
+             env_factory=TextEnvironment, continue_from=None):
     root = Path(config.output_dir)
     with run_lock(root):
         if (root / "results.json").exists() or (root / "provenance.json").exists():
             raise ValueError("Use a fresh evaluation output directory")
+        rows = []
+        if continue_from is not None:
+            with run_lock(Path(continue_from).resolve(), shared=True):
+                rows, continuation = continuation_rows(continue_from, config, manifest, history, provenance)
+            provenance = {**provenance, "continuation": continuation}
+            (root / "inherited").symlink_to(Path(continue_from).resolve(), target_is_directory=True)
         write_json(root / "config.json", config.to_dict())
         write_json(root / "manifest.json", manifest)
         write_json(root / "provenance.json", provenance)
         write_json(root / "frozen_history.json", history)
+        if rows:
+            write_json(root / "results.json", rows)
+            write_json(root / "summary.json", summarize(rows, provenance))
         seed_all(config.stream.seed, config)
         backend = backend_factory(config)
         if config.method == "ascent":
@@ -198,11 +255,17 @@ def evaluate(config, manifest, history, provenance, *, backend_factory=make_back
             backend.model.eval()
             # No optimizer is needed during transfer evaluation.
             backend.trainer = None
-        write_json(root / "model.json", backend.metadata())
+        model_metadata = backend.metadata()
+        if continue_from is not None and model_metadata != json.loads(
+                (Path(continue_from) / "model.json").read_text()):
+            raise ValueError("Continuation model identity changed")
+        write_json(root / "model.json", model_metadata)
         method = FrozenMethod(config, backend)
         method.history = copy.deepcopy(history)
-        rows = []
+        start_position = len(rows)
         for index, entry in enumerate(manifest["episodes"]):
+            if index < start_position:
+                continue
             # Fixed source state; each target episode gets a fresh local conversation.
             seed_all(config.stream.seed + index, config)
             log = AttemptLog(root, index)
@@ -229,17 +292,19 @@ def main():
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--device")
     parser.add_argument("--data-dir")
+    parser.add_argument("--max-input-tokens", type=int)
+    parser.add_argument("--continue-from")
     parser.add_argument("--target-task", choices=TARGET_TASKS, default="clean_place")
     parser.add_argument("--prepare-only", action="store_true", help="Inspect protocol and data without loading a model")
     args = parser.parse_args()
     prepared = prepare(args.source_run, args.output_dir, device=args.device,
                        data_dir=args.data_dir, target_task=args.target_task,
-                       source_position=args.source_position)
+                       source_position=args.source_position, max_input_tokens=args.max_input_tokens)
     if args.prepare_only:
         config, manifest, history, provenance = prepared
         print(json.dumps(provenance, indent=2))
     else:
-        print(json.dumps(evaluate(*prepared), indent=2))
+        print(json.dumps(evaluate(*prepared, continue_from=args.continue_from), indent=2))
 
 
 if __name__ == "__main__":
