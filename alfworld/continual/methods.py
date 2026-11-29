@@ -1,7 +1,7 @@
 """Methods own retained state and step/episode adaptation policy."""
 import copy
 from .cheatsheet import curator_messages, extract_cheatsheet, reference_message
-from .prompting import system_message
+from .prompting import action_only_history, system_message
 
 
 class Method:
@@ -36,6 +36,8 @@ class Method:
         for previous in self.history:
             messages.extend(previous)
         messages.extend(episode.messages)
+        if self.config.history_format == "action_only":
+            messages = action_only_history(messages)
         return copy.deepcopy(messages)
 
     def observe_step(self, record):
@@ -87,6 +89,8 @@ class Method:
                 if messages:
                     messages = [episode.messages[0], *messages, episode.messages[-1]]
             if messages:
+                if self.config.history_format == "action_only":
+                    messages = action_only_history(messages)
                 self.history.append(copy.deepcopy(messages))
             self.history = self.history[-keep:] if keep else []
         # Context retention and parameter updates are independent in ASCENT+ICL.

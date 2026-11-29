@@ -1,0 +1,24 @@
+# ICL-N means N previous episodes; override --window-episodes with N + 1.
+# Unlike icl-action-only.yaml, each NEW response still includes reasoning.
+method: icl
+output_format: react
+history_format: action_only
+action_mode: admissible
+window_episodes: 4
+max_steps: 50
+output_dir: runs/heat-place-200-icl-action-history-prev3-seed42
+checkpoint_interval: 10
+memory_scope: stream
+stream:
+  order: shuffled
+  seed: 42
+  data_dir: ~/.cache/alfworld
+  split: heat_place_200
+  manifest: configs/manifests/heat_place_200.seed42.json
+model:
+  path: /data/jiawei/models/Qwen3.5-9B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024

@@ -50,6 +50,24 @@ def parse_action_only(text, truncated=False):
     return ParsedAction(None, match[1].strip(), None)
 
 
+def action_only_history(messages):
+    """Copy history, retaining only Action lines in past assistant responses.
+
+    Preserve observations and format-error feedback verbatim. Malformed responses
+    may have zero or multiple Action lines: never recover an action from prose,
+    and never let an unparseable response leak its reasoning into the next prompt.
+    This is a context projection, not the parser that decides what gets executed.
+    """
+    result = []
+    for message in messages:
+        copied = dict(message)
+        if copied["role"] == "assistant":
+            lines = re.findall(r"^Action:[^\r\n]*", copied["content"], re.M)
+            copied["content"] = "\n".join(lines) if lines else "[No Action line in previous response.]"
+        result.append(copied)
+    return result
+
+
 def observation_message(observation, commands, action_mode, score=0):
     content = f"Observation:\n{observation}\nEnvironment score: {score}"
     if action_mode == "admissible":

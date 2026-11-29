@@ -192,6 +192,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             saved_config = json.loads((root / "config.json").read_text())
             # Older runs predate this storage-only setting; their checkpoints remain readable.
             saved_config.setdefault("output_format", "react")
+            saved_config.setdefault("history_format", "react")
             saved_config.setdefault("checkpoint_interval", 10)
             saved_config.setdefault("checkpoint_keep_positions", [])
             saved_config.setdefault("cheatsheet_max_new_tokens", 2048)
