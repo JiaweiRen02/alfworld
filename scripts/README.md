@@ -1,3 +1,29 @@
+# ICL action-only history on heat&place 200
+
+```bash
+.venv/bin/python -m alfworld.continual \
+  --config configs/continual-heat-place-200-icl-action-history.yaml \
+  --window-episodes 2 --device cuda:0 \
+  --output-dir runs/heat-place-200-icl-action-history-prev1-seed42
+```
+
+ICL-1, ICL-2, and ICL-3 retain 1, 2, and 3 previous episodes: use
+`--window-episodes 2`, `3`, and `4`, respectively, with separate output directories.
+All use the original 200-game seed42 manifest and retain successful and failed
+episodes. `history_format: action_only` removes reasoning from past assistant
+turns in both previous episodes and the current episode. Observations, admissible
+commands, feedback, and episode boundaries remain intact. Every new response is
+still required to contain `Reasoning:` followed by `Action:` (`output_format: react`).
+The existing `icl-action-only.yaml` preset also disables reasoning in new outputs
+and is a different ablation.
+
+Raw episode and step logs preserve full model outputs for auditing; retained ICL
+state and subsequent prompts contain only the past Action lines. Malformed outputs
+retain all explicit Action lines, or a no-action placeholder if none exists; the
+original format-error feedback remains. Context projection never changes which
+action the runner executes. The default `history_format: react` preserves existing
+behavior. Resume uses the saved history format and rejects changes to it.
+
 # Memoryless baselines on all six unseen types
 
 ```bash
