@@ -775,3 +775,25 @@ ICL 的 action-only 对照使用 `configs/continual-heat-place-200-icl-action-on
 .venv/bin/python -m alfworld.continual \
   --config configs/continual-heat-place-200-icl-action-only.yaml
 ```
+
+### ASCENT buckets with failure retests
+
+Run with `python -m alfworld.continual --config configs/continual-ascent-buckets.yaml`.
+This independent `ascent-buckets` method requires `memory_scope: stream`.
+Each first visit stores its complete trajectory in an unbounded success/failure
+bucket. Uniformly sample up to `buckets.train_batch_size` (default 3) successes
+without replacement and perform one ASCENT update (default two optimizer steps,
+frozen base teacher, equal episode weights). This also happens after failed visits.
+After an update, sample up to `buckets.retry_batch_size` (default 3) failures and
+restart their original games with their original environment seeds using the new
+model. Successful retests move their new successful trajectories to the success
+bucket; unsuccessful retests remain eligible. Retests never recursively train.
+An empty success bucket skips training and retests. Recovered trajectories become
+training candidates on the next first visit; there is no extra final training pass.
+
+This protocol permits repeated environment interaction. `episodes.csv` keeps
+first-visit outcomes, while `retests.json` / `retests.csv` contain committed
+retests. Summaries separately report first-visit success, retest success, solved
+fraction among seen tasks, and primary/retest interaction costs. Buckets, model,
+optimizer and RNG are checkpointed together at the configured interval; unfinished
+intervals replay on resume and their old traces remain uncommitted.

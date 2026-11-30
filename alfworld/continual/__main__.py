@@ -56,8 +56,8 @@ def main():
             parser.error("--replay-batch-size requires ascent or ascent-icl")
         config.ascent.replay_batch_size = args.replay_batch_size
     if args.kl_direction is not None:
-        if (args.method or config.method) not in ("ascent", "ascent-icl", "tt-opsd"):
-            parser.error("--kl-direction requires ascent, ascent-icl, or tt-opsd")
+        if (args.method or config.method) not in ("ascent", "ascent-icl", "ascent-buckets", "tt-opsd"):
+            parser.error("--kl-direction requires ascent, ascent-icl, ascent-buckets, or tt-opsd")
         config.ascent.kl_direction = args.kl_direction
     for name in ("method", "action_mode", "output_dir", "max_steps", "window_episodes", "checkpoint_interval",
                  "cheatsheet_max_new_tokens", "memory_scope", "icl_success_only", "icl_nothing_happen_only",

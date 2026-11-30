@@ -273,6 +273,14 @@ class HFBackend:
                       loss_scope="current_response_including_eos")
         return result
 
+    def distill_batch(self, episodes):
+        records = [success_record(e)[0] for e in episodes]
+        ids = [self.tokenizer.encode(record, add_special_tokens=False) for record in records]
+        architecture = getattr(self.model.config, "text_config", self.model.config)
+        result = self.trainer.train_batch(episodes, ids, architecture.max_position_embeddings)
+        result.update(teacher_records=records, loss_scope="all_generated_response_tokens_including_eos")
+        return result
+
     def distill_episode(self, episode):
         if not self.config.is_distillation or not episode.outcome.get("success"):
             raise ValueError("Distillation requires a verified successful episode")
@@ -419,6 +427,15 @@ class MockBackend:
             self.updates += 1
         return {"kind": "success-only-sft", "mock": True, "optimizer_steps": 0,
                 "skipped": not bool(retained), "retained_steps": retained, "loss": None}
+
+    def distill_batch(self, episodes):
+        records = [success_record(e)[0] for e in episodes]
+        skipped = not any(s["output_token_ids"] for e in episodes for s in e.steps)
+        if not skipped:
+            self.updates += 1
+        return {"mock": True, "skipped": skipped, "optimizer_steps": 0,
+                "seconds": 0.0, "loss": None, "teacher_records": records,
+                "loss_reduction": "mean_of_episode_turn_token_means"}
 
     def distill_episode(self, episode):
         if not self.config.is_distillation or not episode.outcome.get("success"):

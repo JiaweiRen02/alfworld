@@ -64,7 +64,7 @@ def restore_rng(state, config):
                 torch.cuda.set_rng_state(value, device)
 
 
-def metadata(split="valid_seen"):
+def metadata(split="valid_seen", method=None):
     packages = {}
     for name in ("alfworld", "textworld", "torch", "transformers", "peft", "numpy"):
         try:
@@ -77,7 +77,9 @@ def metadata(split="valid_seen"):
     except (OSError, subprocess.CalledProcessError):
         commit, dirty = None, None
     return {"git_commit": commit, "git_dirty": dirty, "packages": packages,
-            "python": sys.version, "protocol": f"{split}_streaming_adaptation",
+            "python": sys.version,
+            "protocol": ("streaming_adaptation_with_failure_retests_v1" if method == "ascent-buckets"
+                         else f"{split}_streaming_adaptation"),
             "ascent_icl_training_context": "current_episode_v1",
             "success_only_sft_context": "full_episode_v2",
             "action_negative_feedback": "admissible_changed_observation_v2"}
@@ -203,7 +205,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             saved_config["model"].setdefault("gpu_memory_gib", [])
             saved_config["model"].setdefault("context_overflow", "error")
             from dataclasses import asdict
-            from .config import AscentConfig, SFTConfig, ProjectedKLConfig
+            from .config import AscentConfig, SFTConfig, ProjectedKLConfig, BucketConfig
+            saved_config.setdefault("buckets", asdict(BucketConfig()))
             saved_config.setdefault("projected_kl", asdict(ProjectedKLConfig()))
             saved_config.setdefault("ascent", asdict(AscentConfig()))
             saved_config["ascent"].setdefault("kl_direction", "forward")
@@ -252,14 +255,14 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             manifest = prepare_manifest(config.stream)
             write_json(root / "manifest.json", manifest)
             write_json(root / "config.json", config.to_dict())
-            write_json(root / "metadata.json", metadata(config.stream.split))
+            write_json(root / "metadata.json", metadata(config.stream.split, config.method))
         # Keep all traces from one invocation together, including resumed attempts.
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         trace_root = root / "traces" / stamp
         trace_root.mkdir(parents=True, exist_ok=False)
         write_json(trace_root / "invocation.json", {
             "started_at_utc": stamp, "resume": resume, "config": config.to_dict(),
-            "metadata": metadata(config.stream.split), "system_message": system_message(config.action_mode, config.output_format),
+            "metadata": metadata(config.stream.split, config.method), "system_message": system_message(config.action_mode, config.output_format),
         })
         print(f"Execution traces: {trace_root}", flush=True)
         seed_all(config.stream.seed, config)
@@ -319,9 +322,39 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                         "max_new_tokens": config.cheatsheet_max_new_tokens,
                         "cheatsheet_version": method.cheatsheet_version,
                     })
+                if config.method == "ascent-buckets":
+                    method.retain_bucket_episode(episode, entries[index], str(log.path.relative_to(root)))
                 update = method.observe_episode(episode)
                 if update is not None:
                     write_json(log.path / "update.json", update)
+                retries = []
+                if config.method == "ascent-buckets" and not update.get("skipped", False):
+                    for original_position in method.sample_failures():
+                        source = method.failure_bucket[original_position]
+                        retry_log = AttemptLog(log.path / "retests", original_position)
+                        try:
+                            retry_log.append({"event": "retest", "trigger_position": index,
+                                              "original_position": original_position,
+                                              "retry_count": source["retry_count"] + 1,
+                                              "model_version": method.version, "seed": source["seed"]})
+                            retried = run_episode(config, source["entry"], original_position,
+                                                  method, retry_log, env_factory)
+                            retry_summary = {"trigger_position": index, "position": original_position,
+                                "episode_id": retried.episode_id, "task_type": retried.task_type,
+                                "retry_count": source["retry_count"] + 1, "model_version": method.version,
+                                "attempt_dir": str(retry_log.path.relative_to(root)), **retried.outcome,
+                                "input_tokens": sum(s["input_tokens"] for s in retried.steps),
+                                "output_tokens": sum(s["output_tokens"] for s in retried.steps)}
+                            retries.append(retry_summary)
+                            method.retain_bucket_episode(retried, source["entry"],
+                                                         retry_summary["attempt_dir"], retry=True)
+                        except BaseException as exc:
+                            write_json(retry_log.path / "error.json",
+                                       {"type": type(exc).__name__, "message": str(exc), "committed": False})
+                            raise
+                        finally:
+                            retry_log.close()
+
                 summary = {"position": index, "episode_id": episode.episode_id,
                            "task_type": episode.task_type, "attempt_dir": str(log.path.relative_to(root)),
                            "memory_scope": config.memory_scope, "memory_reset_before": reset,
@@ -346,6 +379,12 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                                    curator_output_tokens=update["output_tokens"],
                                    curator_generation_seconds=update["generation_seconds"],
                                    cheatsheet_update_accepted=update["accepted"])
+                if config.method == "ascent-buckets":
+                    summary.update(retests=retries, success_bucket_size=len(method.success_bucket),
+                                   failure_bucket_size=len(method.failure_bucket),
+                                   recovered_tasks=sum(r["success"] for r in retries),
+                                   sampled_training_positions=update["sampled_positions"],
+                                   solved_rate=len(method.success_bucket) / (index + 1))
                 completed.append(summary)
                 training = config.trains_parameters
                 task_end = (index + 1 == len(entries)

@@ -161,6 +161,19 @@ class AscentTrainer(NTPTrainer):
                       loss_reduction="mean_of_episode_turn_token_means")
         return result
 
+    def train_batch(self, episodes, privileged_ids, context_limit):
+        """Train an explicitly sampled batch without inserting or sampling replay."""
+        steps, records, weights = [], [], []
+        valid = [[s for s in e.steps if s["output_token_ids"]] for e in episodes]
+        count = sum(bool(turns) for turns in valid)
+        for turns, ids in zip(valid, privileged_ids):
+            steps.extend(turns)
+            records.extend([ids] * len(turns))
+            weights.extend([1 / count / len(turns)] * len(turns) if turns else [])
+        result = self.train_turns(steps, records, context_limit, turn_weights=weights)
+        result["loss_reduction"] = "mean_of_episode_turn_token_means"
+        return result
+
     def train_turns(self, steps, privileged_ids_by_turn, context_limit, *, turn_weights=None):
         """Shared Eq. 8 optimizer with an explicit privileged prefix for each turn.
 

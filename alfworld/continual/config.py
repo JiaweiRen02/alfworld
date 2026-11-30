@@ -5,7 +5,7 @@ import yaml
 
 
 NTP_METHODS = ("history-ntp", "history-ntp-assistant", "history-ntp-assistant-success")
-ASCENT_METHODS = ("ascent", "ascent-icl")
+ASCENT_METHODS = ("ascent", "ascent-icl", "ascent-buckets")
 METHODS = ("memoryless", "icl", "dc-cumulative", *NTP_METHODS, *ASCENT_METHODS, "tt-opsd", "success-only-sft", "sft", "sft-negative-ul", "negative-ul", "projected-kl")
 STREAM_SPLITS = ("valid_seen", "valid_unseen", "valid_heat_place", "heat_place_200")
 
@@ -63,6 +63,12 @@ class AscentConfig:
 
 
 @dataclass
+class BucketConfig:
+    train_batch_size: int = 3
+    retry_batch_size: int = 3
+
+
+@dataclass
 class SFTConfig:
     updates_per_batch: int = 1  # success-only-sft; whole-trajectory sft uses optimizer_steps
     max_seq_tokens: int = 2048
@@ -97,6 +103,7 @@ class Config:
     model: ModelConfig = field(default_factory=ModelConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
     ascent: AscentConfig = field(default_factory=AscentConfig)  # shared by ASCENT and TT-OPSD
+    buckets: BucketConfig = field(default_factory=BucketConfig)
     sft: SFTConfig = field(default_factory=SFTConfig)
 
     projected_kl: ProjectedKLConfig = field(default_factory=ProjectedKLConfig)
@@ -229,6 +236,12 @@ class Config:
             value = getattr(self.sft, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
                 raise ValueError(f"sft.{name} must be an integer >= {minimum}")
+        for name in ("train_batch_size", "retry_batch_size"):
+            value = getattr(self.buckets, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"buckets.{name} must be a positive integer")
+        if self.method == "ascent-buckets" and self.memory_scope != "stream":
+            raise ValueError("ascent-buckets requires memory_scope: stream")
         if self.is_distillation:
             a = self.ascent
             if a.kl_direction not in ("forward", "reverse"):
@@ -255,6 +268,6 @@ class Config:
 
 def load_config(path):
     values = yaml.safe_load(Path(path).read_text()) or {}
-    for name, cls in (("stream", StreamConfig), ("model", ModelConfig), ("training", TrainingConfig), ("ascent", AscentConfig), ("sft", SFTConfig), ("projected_kl", ProjectedKLConfig)):
+    for name, cls in (("stream", StreamConfig), ("model", ModelConfig), ("training", TrainingConfig), ("ascent", AscentConfig), ("sft", SFTConfig), ("buckets", BucketConfig), ("projected_kl", ProjectedKLConfig)):
         values[name] = cls(**values.get(name, {}))
     return Config(**values)

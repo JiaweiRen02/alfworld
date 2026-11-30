@@ -60,6 +60,22 @@ def summarize(root, rolling_window=20):
                       negative_feedback_rate=negatives / calls if calls else None,
                       optimizer_steps=sum(row.get("optimizer_steps", 0) for row in rows),
                       training_seconds=sum(row["training_seconds"] for row in rows))
+    if any("retests" in row for row in rows):
+        retries = [retry for row in rows for retry in row["retests"]]
+        write_json(root / "retests.json", retries)
+        if retries:
+            with (root / "retests.csv").open("w") as stream:
+                writer = csv.DictWriter(stream, fieldnames=list(retries[0]))
+                writer.writeheader()
+                writer.writerows(retries)
+        result.update(retest_episodes=len(retries),
+                      retest_success_rate=sum(r["success"] for r in retries) / len(retries) if retries else None,
+                      solved_rate=rows[-1]["solved_rate"], solved_tasks=rows[-1]["success_bucket_size"])
+        for label, values in (("primary", rows), ("retest", retries)):
+            result[label + "_cost"] = {key: sum(r.get(key, 0) for r in values)
+                                      for key in ("environment_calls", "input_tokens",
+                                                  "output_tokens", "interaction_seconds")}
+        result["training_seconds"] = sum(r["training_seconds"] for r in rows)
     write_json(root / "summary.json", result)
     return result
 

@@ -9,6 +9,8 @@ class Method:
         self.config = config
         self.backend = backend
         self.history = []
+        self.success_bucket = {}
+        self.failure_bucket = {}
         self.version = 0
         self.cheatsheet = ""
         self.cheatsheet_version = 0
@@ -56,7 +58,40 @@ class Method:
         result["version_after"] = self.version
         return result
 
+    def retain_bucket_episode(self, episode, entry, attempt_dir, *, retry=False):
+        """One entry per original stream instance; retries replace its latest trace."""
+        position = episode.position
+        previous = self.failure_bucket.get(position, {})
+        record = {"episode": copy.deepcopy(episode.to_dict()), "entry": copy.deepcopy(entry),
+                  "attempt_dir": attempt_dir, "seed": self.config.stream.seed + position,
+                  "retry_count": previous.get("retry_count", 0) + int(retry)}
+        if episode.outcome["success"]:
+            self.success_bucket[position] = record
+            self.failure_bucket.pop(position, None)
+        else:
+            self.failure_bucket[position] = record
+
+    def sample_failures(self):
+        import random
+        keys = list(self.failure_bucket)
+        return random.sample(keys, min(len(keys), self.config.buckets.retry_batch_size))
+
     def observe_episode(self, episode):
+        if self.config.method == "ascent-buckets":
+            import random
+            from .types import Episode
+            keys = list(self.success_bucket)
+            sampled = random.sample(keys, min(len(keys), self.config.buckets.train_batch_size))
+            before = self.version
+            result = (self.backend.distill_batch(
+                [Episode(**self.success_bucket[k]["episode"]) for k in sampled]) if sampled else
+                {"skipped": True, "skip_reason": "empty_success_bucket",
+                 "optimizer_steps": 0, "seconds": 0.0, "loss": None})
+            if not result.get("skipped", False):
+                self.version += 1
+            result.update(kind="ascent-buckets", sampled_positions=sampled,
+                          version_before=before, version_after=self.version)
+            return result
         if self.config.method in ("negative-ul", "projected-kl"):
             key = self.config.method.replace("-", "_") + "_update"
             updates = [s[key] for s in episode.steps if key in s]
@@ -146,9 +181,14 @@ class Method:
         state = {"history": self.history, "version": self.version, "current_task": self.current_task}
         if self.config.method == "dc-cumulative":
             state.update(cheatsheet=self.cheatsheet, cheatsheet_version=self.cheatsheet_version)
+        if self.config.method == "ascent-buckets":
+            state.update(success_bucket=copy.deepcopy(self.success_bucket),
+                         failure_bucket=copy.deepcopy(self.failure_bucket))
         return state
 
     def load_state_dict(self, state):
+        self.success_bucket = copy.deepcopy(state.get("success_bucket", {}))
+        self.failure_bucket = copy.deepcopy(state.get("failure_bucket", {}))
         self.history = state["history"]
         self.version = state["version"]
         self.cheatsheet = state.get("cheatsheet", "")
