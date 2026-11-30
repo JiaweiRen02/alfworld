@@ -14,6 +14,18 @@ from tests.test_continual import FakeEnv
 
 
 class ActionHistoryTests(unittest.TestCase):
+    def test_reasoning_optional_but_action_still_strict(self):
+        for text in ("Action: look", "\nAction: look\n"):
+            parsed = parse_react(text)
+            self.assertIsNone(parsed.error)
+            self.assertIsNone(parsed.reasoning)
+            self.assertEqual(parsed.action, "look")
+        for text in ("Action:", "Action: look\nAction: inventory",
+                     "Action: look\nextra", "inspect the room\nAction: look",
+                     "```\nAction: look\n```", "<think>x</think>\nAction: look"):
+            self.assertIsNotNone(parse_react(text).error, text)
+        self.assertIsNotNone(parse_react("Action: look", truncated=True).error)
+
     def test_projection_preserves_feedback_and_malformed_attempts(self):
         messages = [
             {"role": "user", "content": "Observation: Reasoning: leave observations alone"},
@@ -45,7 +57,11 @@ class ActionHistoryTests(unittest.TestCase):
         class Backend(MockBackend):
             def generate(self, messages, **kwargs):
                 observed.append(copy.deepcopy(messages))
-                text = "Reasoning: inspect the room\nAction: look"
+                start = max(i for i, m in enumerate(messages)
+                            if m["content"].startswith("BEGIN EPISODE"))
+                # First turn reasons; second omits reasoning and must still execute.
+                has_previous_turn = any(m["role"] == "assistant" for m in messages[start:])
+                text = "Action: look" if has_previous_turn else "Reasoning: inspect the room\nAction: look"
                 prompt = json.dumps(messages)
                 return Generation(text, prompt, list(prompt.encode()), list(text.encode()), 0.0)
 
@@ -76,9 +92,12 @@ class ActionHistoryTests(unittest.TestCase):
                 self.assertEqual(len(episodes), 5)
                 for path in episodes:
                     episode = json.loads(path.read_text())
-                    for step in episode["steps"]:
+                    self.assertEqual(episode["outcome"]["attempts"], 2)
+                    self.assertEqual(episode["outcome"]["environment_calls"], 2)
+                    for index, step in enumerate(episode["steps"]):
                         self.assertIsNone(parse_react(step["raw_output"]).error)
-                        self.assertEqual(step["reasoning"], "inspect the room")
+                        self.assertIsNone(step["format_error"])
+                        self.assertEqual(step["reasoning"], "inspect the room" if index == 0 else None)
                         self.assertEqual(step["executed_action"], "look")
                 run(c, resume=True, backend_factory=Backend, env_factory=Env)
                 c.history_format = "react"

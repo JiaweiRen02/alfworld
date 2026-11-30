@@ -31,8 +31,12 @@ def system_message(action_mode, output_format="react"):
 
 
 def parse_react(text, truncated=False):
+    """Accept the prompted ReAct format or a bare Action when reasoning is omitted."""
     if truncated:
         return ParsedAction(None, None, "Generation reached max_new_tokens before EOS; output not executed.")
+    action_only = parse_action_only(text)
+    if action_only.error is None:
+        return action_only
     if len(re.findall(r"^Reasoning:", text, re.M)) != 1 or len(re.findall(r"^Action:", text, re.M)) != 1:
         return ParsedAction(None, None, "Expected exactly one Reasoning: field and one final Action: line.")
     match = re.fullmatch(r"\s*Reasoning:[ \t]*(.*?)\nAction:[ \t]*([^\r\n]+)\s*", text, re.S)

@@ -12,8 +12,12 @@ ICL-1, ICL-2, and ICL-3 retain 1, 2, and 3 previous episodes: use
 All use the original 200-game seed42 manifest and retain successful and failed
 episodes. `history_format: action_only` removes reasoning from past assistant
 turns in both previous episodes and the current episode. Observations, admissible
-commands, feedback, and episode boundaries remain intact. Every new response is
-still required to contain `Reasoning:` followed by `Action:` (`output_format: react`).
+commands, feedback, and episode boundaries remain intact. The unchanged prompt
+still requests `Reasoning:` followed by `Action:` (`output_format: react`). The
+ReAct parser also accepts a bare `Action:` line when reasoning is omitted, records
+`reasoning: null`, and executes the action normally. Duplicate or empty actions,
+extra text, and truncated generations remain format errors. This parser behavior
+applies to every method using `output_format: react`.
 The existing `icl-action-only.yaml` preset also disables reasoning in new outputs
 and is a different ablation.
 
@@ -23,6 +27,8 @@ retain all explicit Action lines, or a no-action placeholder if none exists; the
 original format-error feedback remains. Context projection never changes which
 action the runner executes. The default `history_format: react` preserves existing
 behavior. Resume uses the saved history format and rejects changes to it.
+Use a fresh run to evaluate the optional-reasoning parser: old strict-parser runs
+have different trajectories and cannot be corrected by re-scoring their logs.
 
 # Memoryless baselines on all six unseen types
 
