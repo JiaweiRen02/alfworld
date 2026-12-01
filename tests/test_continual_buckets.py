@@ -60,6 +60,77 @@ class BucketTests(unittest.TestCase):
         self.assertEqual(method.success_bucket[0]["retry_count"], 2)
         self.assertEqual(method.observe_episode(e)["sampled_positions"], [0])
 
+    def test_retry_cap_boundary_and_checkpoint(self):
+        config = load_config("configs/continual-heat-place-200-ascent-buckets-retry5.yaml").validate()
+        self.assertEqual(config.buckets.max_retries_per_task, 5)
+        for invalid in (-1, True, 1.5, "5"):
+            config.buckets.max_retries_per_task = invalid
+            with self.assertRaisesRegex(ValueError, "max_retries_per_task"):
+                config.validate()
+        config.buckets.max_retries_per_task = 5
+        method = Method(config, MockBackend(config))
+        e = episode()
+        e.outcome["success"] = False
+        method.retain_bucket_episode(e, {}, "first")
+        for i in range(5):
+            self.assertEqual(method.sample_failures(), [0])
+            method.retain_bucket_episode(e, {}, "retry", retry=True)
+        self.assertEqual(method.failure_bucket[0]["retry_count"], 5)
+        restored = Method(config, MockBackend(config))
+        restored.load_state_dict(method.state_dict())
+        self.assertEqual(restored.sample_failures(), [])
+        self.assertIn(0, restored.failure_bucket)
+        e.position = 1
+        restored.retain_bucket_episode(e, {}, "new")
+        self.assertEqual(restored.sample_failures(), [1])
+        config.buckets.max_retries_per_task = 0
+        self.assertEqual(restored.sample_failures(), [])
+        config.buckets.max_retries_per_task = None
+        self.assertEqual(set(restored.sample_failures()), {0, 1})
+
+    def test_runner_stops_at_five_retests(self):
+        fixture = protocol_tests.ProtocolTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        config = fixture.config
+        config.method = "ascent-buckets"
+        config.buckets.max_retries_per_task = 5
+        config.stream.limit = 9
+        config.checkpoint_interval = 2
+
+        class Env(FakeEnv):
+            crash = True
+            def __init__(self, game, steps, seed):
+                super().__init__()
+                self.position = seed - config.stream.seed
+            def reset(self):
+                if self.position == 5 and Env.crash:
+                    raise RuntimeError("interrupted before cap")
+                return super().reset()
+            def step(self, action):
+                won = self.position != 1
+                return "Done.", int(won), True, {"admissible_commands": ["look"], "won": won}
+
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            run(config, backend_factory=MockBackend, env_factory=Env)
+        Env.crash = False
+        run(config, resume=True, backend_factory=MockBackend, env_factory=Env)
+        root = Path(config.output_dir)
+        state, rows = load_checkpoint(root)
+        retries = [t for r in rows for t in r["retests"]]
+        self.assertEqual([t["retry_count"] for t in retries], [1, 2, 3, 4, 5])
+        self.assertEqual(state["method"]["failure_bucket"][1]["retry_count"], 5)
+        self.assertEqual(rows[-1]["failure_bucket_size"], 1)
+        self.assertEqual(rows[-1]["retests"], [])
+        self.assertEqual(state["backend"]["updates"], 9)
+
+        # Old saved bucket configs omitted the cap; they retain unlimited semantics.
+        config.buckets.max_retries_per_task = None
+        saved = json.loads((root / "config.json").read_text())
+        saved["buckets"].pop("max_retries_per_task")
+        (root / "config.json").write_text(json.dumps(saved))
+        run(config, resume=True, backend_factory=MockBackend, env_factory=Env)
+
     def test_explicit_batch_episode_weights(self):
         trainer = object.__new__(AscentTrainer)
         first, second = episode(), episode()

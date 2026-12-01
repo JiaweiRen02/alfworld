@@ -797,3 +797,11 @@ retests. Summaries separately report first-visit success, retest success, solved
 fraction among seen tasks, and primary/retest interaction costs. Buckets, model,
 optimizer and RNG are checkpointed together at the configured interval; unfinished
 intervals replay on resume and their old traces remain uncommitted.
+
+Set `buckets.max_retries_per_task: 5` to allow at most five retests of each
+original stream task (the first visit does not count). Exhausted failures remain
+in the failure bucket and unresolved-task statistics, but are excluded from
+sampling. Fewer than three eligible failures means fewer retests; none means no
+retests. Retry counts survive checkpoints. The default `null` preserves unlimited
+retests for existing experiments. Use
+`configs/continual-heat-place-200-ascent-buckets-retry5.yaml` for a fresh heat200 run.

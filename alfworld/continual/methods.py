@@ -73,7 +73,9 @@ class Method:
 
     def sample_failures(self):
         import random
-        keys = list(self.failure_bucket)
+        cap = self.config.buckets.max_retries_per_task
+        keys = [position for position, record in self.failure_bucket.items()
+                if cap is None or record["retry_count"] < cap]
         return random.sample(keys, min(len(keys), self.config.buckets.retry_batch_size))
 
     def observe_episode(self, episode):
