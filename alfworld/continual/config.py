@@ -91,6 +91,7 @@ class Config:
     method: str = "memoryless"
     output_format: str = "react"  # react or action_only (ICL ablation)
     history_format: str = "react"  # ICL assistant history; independent of current output
+    oracle_warm_start_episodes: int = 0  # replay manifest prefix as demos; exclude from evaluation
     action_mode: str = "admissible"
     window_episodes: int = 4
     icl_success_only: bool = False  # only valid interactions from successful episodes
@@ -139,6 +140,18 @@ class Config:
         return self.method in NTP_METHODS[1:]
 
     def validate(self):
+        count = self.oracle_warm_start_episodes
+        if type(count) is not int or count < 0:
+            raise ValueError("oracle_warm_start_episodes must be a nonnegative integer")
+        if count:
+            if self.method != "icl" or self.history_format != "action_only":
+                raise ValueError("Oracle warm start requires ICL with action_only history")
+            if count > self.window_episodes - 1:
+                raise ValueError("Oracle warm start must fit in the previous-episode window")
+            if self.memory_scope != "stream" or self.icl_success_only or self.icl_nothing_happen_only:
+                raise ValueError("Oracle warm start requires unfiltered stream-scoped ICL history")
+            if self.stream.limit is not None and self.stream.limit <= count:
+                raise ValueError("Oracle warm start must leave at least one evaluation episode")
         if self.history_format not in ("react", "action_only"):
             raise ValueError("Unknown history_format")
         if self.history_format == "action_only" and self.method != "icl":

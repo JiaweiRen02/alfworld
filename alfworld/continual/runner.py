@@ -195,6 +195,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             # Older runs predate this storage-only setting; their checkpoints remain readable.
             saved_config.setdefault("output_format", "react")
             saved_config.setdefault("history_format", "react")
+            saved_config.setdefault("oracle_warm_start_episodes", 0)
             saved_config.setdefault("checkpoint_interval", 10)
             saved_config.setdefault("checkpoint_keep_positions", [])
             saved_config.setdefault("cheatsheet_max_new_tokens", 2048)
@@ -294,6 +295,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
         method = Method(config, backend)
         initial_rng = rng_state(config) if config.memory_scope == "task_type" else None
         position, completed = 0, []
+        entries = manifest["episodes"][:config.stream.limit]
         if (root / "commit.json").exists():
             state, completed = load_checkpoint(root)
             method.load_state_dict(state["method"])
@@ -302,9 +304,13 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             restore_rng(state["rng"], config)
             position = state["next_position"]
         else:
-            commit_checkpoint(root, {"next_position": 0, "method": method.state_dict(),
+            if config.oracle_warm_start_episodes:
+                from .oracle_warm_start import initialize_oracle_history
+                before_oracle_rng = rng_state(config)
+                position = initialize_oracle_history(config, entries, method, root, env_factory)
+                restore_rng(before_oracle_rng, config)
+            commit_checkpoint(root, {"next_position": position, "method": method.state_dict(),
                                     "rng": rng_state(config)}, [], model_checkpoint=False)
-        entries = manifest["episodes"][:config.stream.limit]
         for index in range(position, len(entries)):
             log = AttemptLog(trace_root, index)
             try:

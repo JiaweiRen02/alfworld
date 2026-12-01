@@ -30,6 +30,31 @@ behavior. Resume uses the saved history format and rejects changes to it.
 Use a fresh run to evaluate the optional-reasoning parser: old strict-parser runs
 have different trajectories and cannot be corrected by re-scoring their logs.
 
+For an oracle warm start with three previous episodes:
+
+```bash
+.venv/bin/python -m alfworld.continual \
+  --config configs/continual-heat-place-200-icl-action-history-oracle-warm3.yaml \
+  --device cuda:0 --output-dir runs/heat-place-200-icl-action-history-oracle-warm3-seed42
+```
+
+`oracle_warm_start_episodes: 3` replays the original manifest's first three dataset
+walkthroughs in the real environment, verifies admissible actions and success,
+and stores their actual observations, action-only responses, feedback and outcomes
+as the initial ICL history. No model calls or parameter updates occur for these
+demonstrations. Evaluation starts at original position 3 (task 4), preserving the
+original per-task seeds, and scores only the remaining **197** tasks. `--limit`
+still refers to the original manifest prefix including demonstration tasks.
+Compare against tasks 4-200 of the cold-start run, excluding its first three tasks.
+
+The demonstrations use ordinary FIFO retention: they are replaced as new episodes
+finish, and are all gone before task 7. They are not pinned or replenished.
+`warm_start/` stores the three verified transcripts and their source hashes;
+`commit.json` stores the evaluation position and rolling history for resume.
+Resuming does not replay the demonstrations. Prompt and optional-reasoning parsing
+remain unchanged. Set `TMPDIR` to a directory with sufficient free space for
+TextWorld's temporary planner libraries.
+
 # Memoryless baselines on all six unseen types
 
 ```bash
