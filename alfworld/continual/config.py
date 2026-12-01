@@ -64,6 +64,7 @@ class AscentConfig:
 
 @dataclass
 class BucketConfig:
+    success_sampling: str = "random"  # random | relevant
     train_batch_size: int = 3
     retry_batch_size: int = 3
     max_retries_per_task: int | None = None  # excludes first visit; None = unlimited
@@ -241,6 +242,8 @@ class Config:
             value = getattr(self.buckets, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"buckets.{name} must be a positive integer")
+        if self.buckets.success_sampling not in ("random", "relevant"):
+            raise ValueError("buckets.success_sampling must be random or relevant")
         cap = self.buckets.max_retries_per_task
         if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 0):
             raise ValueError("buckets.max_retries_per_task must be a nonnegative integer or null")

@@ -128,8 +128,68 @@ class BucketTests(unittest.TestCase):
         config.buckets.max_retries_per_task = None
         saved = json.loads((root / "config.json").read_text())
         saved["buckets"].pop("max_retries_per_task")
+        saved["buckets"].pop("success_sampling")
         (root / "config.json").write_text(json.dumps(saved))
         run(config, resume=True, backend_factory=MockBackend, env_factory=Env)
+
+    def test_relevance_tiers_selection_ties_and_metadata(self):
+        import random
+        from alfworld.continual.buckets import relevance_tier, task_metadata
+        config = load_config("configs/continual-heat-place-200-ascent-buckets-relevant-retry5.yaml").validate()
+        query = {"task_type": "heat", "floor_plan": "FloorPlan1",
+                 "object_target": "Mug", "parent_target": "Cabinet"}
+        candidates = [
+            query,
+            {**query, "floor_plan": "FloorPlan2"},
+            {**query, "parent_target": "Shelf"},
+            {**query, "floor_plan": "FloorPlan2", "parent_target": "Shelf"},
+            {**query, "object_target": "Cup"},
+            {**query, "floor_plan": "FloorPlan2", "object_target": "Cup"},
+        ]
+        self.assertEqual([relevance_tier(query, c) for c in candidates], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(relevance_tier(query, {**query, "task_type": "clean"}), 6)
+        method = Method(config, MockBackend(config))
+        e = episode()
+        with patch("alfworld.continual.buckets.task_metadata", side_effect=candidates):
+            for i in reversed(range(6)):
+                e.position = i
+                method.retain_bucket_episode(e, {}, "trace")
+        e.position = 5  # current success, tier 1; insertion order must not determine ranking
+        keys, info = method.sample_successes(e)
+        self.assertEqual(keys, [5, 4, 3])
+        self.assertEqual(info["sampled_relevance_tiers"], [1, 2, 3])
+        config.buckets.train_batch_size = 9
+        self.assertEqual(len(method.sample_successes(e)[0]), 6)
+        config.buckets.train_batch_size = 3
+        for record in method.success_bucket.values():
+            record["relevance"] = copy.deepcopy(query)
+        rng = random.getstate()
+        first = method.sample_successes(e)[0]
+        restored = Method(config, MockBackend(config))
+        restored.load_state_dict(method.state_dict())
+        random.setstate(rng)
+        self.assertEqual(restored.sample_successes(e)[0], first)
+        self.assertEqual(len(set(first)), 3)
+        selections = {tuple(method.sample_successes(e)[0]) for _ in range(12)}
+        self.assertGreater(len(selections), 1)
+        # Empty success bucket still logs the failed query and skips training.
+        e.position = 7
+        e.outcome["success"] = False
+        with patch("alfworld.continual.buckets.task_metadata", return_value=query):
+            restored.retain_bucket_episode(e, {}, "failed")
+        restored.success_bucket.clear()
+        self.assertTrue(restored.observe_episode(e)["skipped"])
+        self.assertEqual(restored.sample_failures(), [7])
+        with tempfile.TemporaryDirectory() as tmp:
+            config.stream.data_dir = tmp
+            Path(tmp, "traj_data.json").write_text(json.dumps({
+                "task_type": "heat", "scene": {"floor_plan": "FloorPlan1", "object_poses": "unused"},
+                "pddl_params": {"object_target": "Mug", "parent_target": "Cabinet"},
+                "plan": "unused"}))
+            self.assertEqual(task_metadata(config, {"game": "game.tw-pddl"}), query)
+        config.buckets.success_sampling = "invalid"
+        with self.assertRaisesRegex(ValueError, "success_sampling"):
+            config.validate()
 
     def test_explicit_batch_episode_weights(self):
         trainer = object.__new__(AscentTrainer)
@@ -141,6 +201,12 @@ class BucketTests(unittest.TestCase):
         self.assertEqual(train.call_args.args[1], [[1], [1], [2]])
 
     def test_schedule_recovery_and_resume(self):
+        self.check_schedule_recovery("random")
+
+    def test_relevant_schedule_recovery_and_resume(self):
+        self.check_schedule_recovery("relevant")
+
+    def check_schedule_recovery(self, sampling):
         # Use existing fake manifest setup without inheriting its entire suite.
         fixture = protocol_tests.ProtocolTests()
         fixture.setUp()
@@ -149,6 +215,12 @@ class BucketTests(unittest.TestCase):
         config.method = "ascent-buckets"
         config.stream.limit = 5
         config.checkpoint_interval = 2
+        config.buckets.success_sampling = sampling
+        for i, path in enumerate(sorted(Path(config.stream.data_dir).rglob("traj_data.json"))):
+            data = json.loads(path.read_text())
+            data.update(scene={"floor_plan": f"FloorPlan{i % 3}"},
+                        pddl_params={"object_target": "Mug", "parent_target": "Cabinet"})
+            path.write_text(json.dumps(data))
 
         class Backend(MockBackend):
             active = None
@@ -198,6 +270,11 @@ class BucketTests(unittest.TestCase):
             self.assertEqual([r["sampled_training_positions"] for r in resumed_rows],
                              [r["sampled_training_positions"] for r in rows])
             self.assertEqual(resumed_result["solved_rate"], 1.)
+            for row in resumed_rows:
+                update = json.loads((Path(config.output_dir) / row["attempt_dir"] / "update.json").read_text())
+                self.assertEqual(update["success_sampling"], sampling)
+                if sampling == "relevant":
+                    self.assertEqual(len(update["sampled_relevance_tiers"]), len(update["sampled_positions"]))
             for pos, record in resumed["method"]["success_bucket"].items():
                 self.assertEqual(record["retry_count"], int(pos != 0))
                 self.assertTrue(record["episode"]["outcome"]["success"])

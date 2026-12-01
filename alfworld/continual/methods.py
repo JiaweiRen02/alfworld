@@ -65,6 +65,10 @@ class Method:
         record = {"episode": copy.deepcopy(episode.to_dict()), "entry": copy.deepcopy(entry),
                   "attempt_dir": attempt_dir, "seed": self.config.stream.seed + position,
                   "retry_count": previous.get("retry_count", 0) + int(retry)}
+        if self.config.buckets.success_sampling == "relevant":
+            from .buckets import task_metadata
+            record["relevance"] = (copy.deepcopy(previous["relevance"]) if "relevance" in previous
+                                   else task_metadata(self.config, entry))
         if episode.outcome["success"]:
             self.success_bucket[position] = record
             self.failure_bucket.pop(position, None)
@@ -78,12 +82,34 @@ class Method:
                 if cap is None or record["retry_count"] < cap]
         return random.sample(keys, min(len(keys), self.config.buckets.retry_batch_size))
 
+    def sample_successes(self, episode):
+        import random
+        keys = list(self.success_bucket)
+        size = min(len(keys), self.config.buckets.train_batch_size)
+        if self.config.buckets.success_sampling == "random":
+            return random.sample(keys, size), {}
+        from .buckets import relevance_tier
+        current = (self.success_bucket if episode.outcome["success"] else self.failure_bucket)[episode.position]
+        query = current["relevance"]
+        groups = {tier: [] for tier in range(1, 7)}
+        for key in keys:
+            groups[relevance_tier(query, self.success_bucket[key]["relevance"])].append(key)
+        sampled, tiers = [], []
+        for tier, candidates in groups.items():
+            count = min(size - len(sampled), len(candidates))
+            if count:
+                sampled.extend(random.sample(candidates, count))
+                tiers.extend([tier] * count)
+            if len(sampled) == size:
+                break
+        return sampled, {"relevance_query": copy.deepcopy(query), "sampled_relevance_tiers": tiers,
+                         "sampled_task_metadata": [copy.deepcopy(self.success_bucket[k]["relevance"])
+                                                   for k in sampled]}
+
     def observe_episode(self, episode):
         if self.config.method == "ascent-buckets":
-            import random
             from .types import Episode
-            keys = list(self.success_bucket)
-            sampled = random.sample(keys, min(len(keys), self.config.buckets.train_batch_size))
+            sampled, sampling_info = self.sample_successes(episode)
             before = self.version
             result = (self.backend.distill_batch(
                 [Episode(**self.success_bucket[k]["episode"]) for k in sampled]) if sampled else
@@ -92,6 +118,7 @@ class Method:
             if not result.get("skipped", False):
                 self.version += 1
             result.update(kind="ascent-buckets", sampled_positions=sampled,
+                          success_sampling=self.config.buckets.success_sampling, **sampling_info,
                           version_before=before, version_after=self.version)
             return result
         if self.config.method in ("negative-ul", "projected-kl"):

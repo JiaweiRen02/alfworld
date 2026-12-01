@@ -208,6 +208,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             from .config import AscentConfig, SFTConfig, ProjectedKLConfig, BucketConfig
             saved_config.setdefault("buckets", asdict(BucketConfig()))
             saved_config["buckets"].setdefault("max_retries_per_task", None)
+            saved_config["buckets"].setdefault("success_sampling", "random")
             saved_config.setdefault("projected_kl", asdict(ProjectedKLConfig()))
             saved_config.setdefault("ascent", asdict(AscentConfig()))
             saved_config["ascent"].setdefault("kl_direction", "forward")

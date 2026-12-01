@@ -805,3 +805,17 @@ sampling. Fewer than three eligible failures means fewer retests; none means no
 retests. Retry counts survive checkpoints. The default `null` preserves unlimited
 retests for existing experiments. Use
 `configs/continual-heat-place-200-ascent-buckets-retry5.yaml` for a fresh heat200 run.
+
+Set `buckets.success_sampling: relevant` to replace random success sampling with
+top-3 task retrieval (the batch remains at most three episodes). Query using the
+current primary stream task, after inserting its trajectory. Match tiers, in order:
+same floorplan/object/destination; same object/destination; same object/floorplan;
+same object; same floorplan; remaining successes. Each candidate belongs to its
+highest matching tier; ties are sampled randomly without replacement. Matching
+tiers require the same task type. The current successful episode remains eligible.
+Retrieval reads only task type, floorplan, object and destination labels from the
+verified trajectory metadata; it does not use expert plans or object locations.
+Metadata is retained in checkpoints, and update logs record query, selections and
+tiers. Failure sampling remains random with the configured retry cap. The default
+`random` preserves existing runs. A fresh heat200 configuration is provided at
+`configs/continual-heat-place-200-ascent-buckets-relevant-retry5.yaml`.
