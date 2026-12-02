@@ -1,4 +1,5 @@
 import copy
+import itertools
 import json
 from pathlib import Path
 import tempfile
@@ -65,15 +66,15 @@ class ActionHistoryTests(unittest.TestCase):
                 prompt = json.dumps(messages)
                 return Generation(text, prompt, list(prompt.encode()), list(text.encode()), 0.0)
 
-        for previous in (1, 2, 3):
-            with self.subTest(previous=previous), tempfile.TemporaryDirectory() as tmp:
+        for previous, history_format in itertools.product((1, 2, 3), ("action_only", "previous_action_only")):
+            with self.subTest(previous=previous, history_format=history_format), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for i in range(5):
                     path = root / "json_2.1.1/valid_seen/pick_and_place_simple" / str(i)
                     path.mkdir(parents=True)
                     (path / "game.tw-pddl").write_text(json.dumps({"solvable": True}))
                     (path / "traj_data.json").write_text(json.dumps({"task_type": "pick_and_place_simple"}))
-                c = Config(method="icl", history_format="action_only", window_episodes=previous + 1)
+                c = Config(method="icl", history_format=history_format, window_episodes=previous + 1)
                 c.model.backend = "mock"
                 c.stream.data_dir = tmp
                 c.output_dir = str(root / "run")
@@ -84,7 +85,9 @@ class ActionHistoryTests(unittest.TestCase):
                 self.assertEqual(sum(m["content"].startswith("BEGIN EPISODE") for m in context), previous + 1)
                 past = [m for m in context if m["role"] == "assistant"]
                 self.assertEqual(len(past), 2 * previous + 1)
-                self.assertTrue(all(m["content"] == "Action: look" for m in past))
+                self.assertTrue(all(m["content"] == "Action: look" for m in past[:-1]))
+                self.assertEqual(past[-1]["content"], "Reasoning: inspect the room\nAction: look"
+                                 if history_format == "previous_action_only" else "Action: look")
                 state, _ = load_checkpoint(root / "run")
                 self.assertEqual(len(state["method"]["history"]), previous)
                 self.assertNotIn("inspect the room", json.dumps(state["method"]["history"]))

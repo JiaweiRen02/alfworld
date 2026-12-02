@@ -90,7 +90,7 @@ class ProjectedKLConfig:
 class Config:
     method: str = "memoryless"
     output_format: str = "react"  # react or action_only (ICL ablation)
-    history_format: str = "react"  # ICL assistant history; independent of current output
+    history_format: str = "react"  # react | previous_action_only | action_only
     oracle_warm_start_episodes: int = 0  # replay manifest prefix as demos; exclude from evaluation
     oracle_reasoning_path: str | None = None  # authored annotations matched to oracle actions
     action_mode: str = "admissible"
@@ -160,10 +160,10 @@ class Config:
                 raise ValueError("oracle_reasoning_path must be a nonempty path")
             if not count or self.history_format != "react" or self.output_format != "react":
                 raise ValueError("Oracle reasoning requires a warm start with ReAct history and output")
-        if self.history_format not in ("react", "action_only"):
+        if self.history_format not in ("react", "previous_action_only", "action_only"):
             raise ValueError("Unknown history_format")
-        if self.history_format == "action_only" and self.method != "icl":
-            raise ValueError("action_only history currently supports ICL only")
+        if self.history_format != "react" and self.method != "icl":
+            raise ValueError("Action-only history modes currently support ICL only")
         if self.output_format not in ("react", "action_only"):
             raise ValueError("Unknown output_format")
         if self.output_format == "action_only" and self.method != "icl":

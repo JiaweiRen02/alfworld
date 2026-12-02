@@ -160,6 +160,11 @@ class OracleWarmStartTests(unittest.TestCase):
     def test_config_guards(self):
         load_config("configs/continual-heat-place-200-icl-action-history-oracle-warm3.yaml").validate()
         load_config("configs/continual-heat-place-200-icl2-react-oracle-warm2.yaml").validate()
+        for scope in ("previous-action", "all-action"):
+            c = load_config(f"configs/continual-heat-place-200-icl2-{scope}-oracle-warm2.yaml").validate()
+            self.assertIsNone(c.oracle_reasoning_path)
+            self.assertEqual(c.oracle_warm_start_episodes, 2)
+            self.assertEqual(c.window_episodes, 3)
         for key, value in (("oracle_warm_start_episodes", -1), ("oracle_warm_start_episodes", True),
                            ("oracle_warm_start_episodes", 4), ("method", "memoryless"),
                            ("history_format", "react"), ("icl_success_only", True)):
@@ -170,3 +175,24 @@ class OracleWarmStartTests(unittest.TestCase):
         self.config.stream.limit = 3
         with self.assertRaisesRegex(ValueError, "leave at least one"):
             self.config.validate()
+
+    def test_identical_action_only_oracles_for_both_history_scopes(self):
+        entries = prepare_manifest(self.config.stream)["episodes"]
+        histories = []
+        for history_format in ("previous_action_only", "action_only"):
+            c = copy.deepcopy(self.config)
+            c.history_format = history_format
+            c.oracle_warm_start_episodes = 2
+            c.window_episodes = 3
+            c.validate()
+            out = self.root / history_format
+            out.mkdir()
+            method = Method(c, MockBackend(c))
+            self.assertEqual(initialize_oracle_history(c, entries, method, out, FakeEnv), 2)
+            histories.append(method.history)
+            for history in method.history:
+                self.assertEqual([m["content"] for m in history if m["role"] == "assistant"], ["Action: look"])
+            provenance = json.loads((out / "warm_start/provenance.json").read_text())
+            self.assertIsNone(provenance["reasoning_source"])
+            self.assertFalse((out / "warm_start/reasoning_annotations.json").exists())
+        self.assertEqual(histories[0], histories[1])

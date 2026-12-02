@@ -30,8 +30,8 @@ def main():
     parser.add_argument("--window-episodes", type=int)
     parser.add_argument("--oracle-warm-start-episodes", type=int,
                         help="Use the first N manifest walkthroughs as ICL demos; evaluate starting at N+1")
-    parser.add_argument("--history-format", choices=["react", "action_only"],
-                        help="ICL past assistant turns, including current episode; output format is unchanged")
+    parser.add_argument("--history-format", choices=["react", "previous_action_only", "action_only"],
+                        help="ICL history: full ReAct, strip previous episodes only, or strip all past turns")
     parser.add_argument("--icl-success-only", action=argparse.BooleanOptionalAction, default=None,
                         help="Keep only valid interactions from successful episodes in ICL history")
     parser.add_argument("--icl-nothing-happen-only", action=argparse.BooleanOptionalAction, default=None,

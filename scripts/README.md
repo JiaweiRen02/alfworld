@@ -75,6 +75,19 @@ The system prompt and optional-reasoning parser are unchanged. Historical ICL-2
 used a strict parser, so comparisons to that older run also have this parser
 difference; align both runs to tasks 3-200 when reporting success rates.
 
+To compare reasoning removal scopes with identical **action-only** oracle tasks
+1-2, use `continual-heat-place-200-icl2-previous-action-oracle-warm2.yaml` or
+`continual-heat-place-200-icl2-all-action-oracle-warm2.yaml` from `configs/`.
+Both evaluate tasks 3-200, retain two preceding episodes, and omit
+`oracle_reasoning_path`. `history_format: previous_action_only` removes reasoning
+only from completed episodes (including both oracle demonstrations); the current
+episode's earlier assistant turns retain their full output. At episode end that
+trajectory is projected to action-only before being retained. With
+`history_format: action_only`, reasoning is also removed from the current
+episode's earlier turns. Raw logs still retain full outputs in both cases.
+The system prompt and optional-reasoning parser are identical; no provenance or
+explanation of the history transformations is inserted into model messages.
+
 # Memoryless baselines on all six unseen types
 
 ```bash

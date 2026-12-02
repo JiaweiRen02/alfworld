@@ -36,7 +36,8 @@ class Method:
         if self.config.method == "dc-cumulative":
             messages.append(reference_message(self.cheatsheet))
         for previous in self.history:
-            messages.extend(previous)
+            messages.extend(action_only_history(previous)
+                            if self.config.history_format == "previous_action_only" else previous)
         messages.extend(episode.messages)
         if self.config.history_format == "action_only":
             messages = action_only_history(messages)
@@ -153,7 +154,7 @@ class Method:
                 if messages:
                     messages = [episode.messages[0], *messages, episode.messages[-1]]
             if messages:
-                if self.config.history_format == "action_only":
+                if self.config.history_format in ("action_only", "previous_action_only"):
                     messages = action_only_history(messages)
                 self.history.append(copy.deepcopy(messages))
             self.history = self.history[-keep:] if keep else []
