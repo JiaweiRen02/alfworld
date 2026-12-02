@@ -55,6 +55,26 @@ Resuming does not replay the demonstrations. Prompt and optional-reasoning parsi
 remain unchanged. Set `TMPDIR` to a directory with sufficient free space for
 TextWorld's temporary planner libraries.
 
+For ICL-2 with reasoning + action oracle demonstrations:
+
+```bash
+.venv/bin/python -m alfworld.continual \
+  --config configs/continual-heat-place-200-icl2-react-oracle-warm2.yaml \
+  --device cuda:0 --output-dir runs/heat-place-200-icl2-react-oracle-warm2-seed42
+```
+
+This replays only tasks 1-2, adds the 13 manually authored Codex reasoning
+annotations in `configs/oracle/heat_place_200.seed42.first2.reasoning.json`, and
+evaluates tasks 3-200 (**198** tasks). Annotations are matched against episode IDs,
+game hashes and every oracle action; missing or malformed reasoning is rejected.
+Both the demonstrations and subsequent model interactions retain reasoning and
+actions (`history_format: react`, `window_episodes: 3`). The demonstrations are
+not scored and are both evicted before task 5. No model generates the annotations;
+their source file and hash are saved under `warm_start/` for inspection.
+The system prompt and optional-reasoning parser are unchanged. Historical ICL-2
+used a strict parser, so comparisons to that older run also have this parser
+difference; align both runs to tasks 3-200 when reporting success rates.
+
 # Memoryless baselines on all six unseen types
 
 ```bash

@@ -7,7 +7,8 @@ import unittest
 from alfworld.continual.config import Config, load_config
 from alfworld.continual.logging import load_checkpoint
 from alfworld.continual.model import MockBackend
-from alfworld.continual.oracle_warm_start import replay_oracle
+from alfworld.continual.oracle_warm_start import initialize_oracle_history, replay_oracle
+from alfworld.continual.methods import Method
 from alfworld.continual.runner import run
 from alfworld.continual.stream import prepare_manifest
 from tests.test_continual import FakeEnv
@@ -98,8 +99,67 @@ class OracleWarmStartTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from manifest"):
             replay_oracle(self.config, bad, 0, FakeEnv)
 
+    def test_react_annotations_are_retained_and_only_suffix_is_scored(self):
+        c = self.config
+        c.history_format = "react"
+        c.window_episodes = 3
+        c.oracle_warm_start_episodes = 2
+        entries = prepare_manifest(c.stream)["episodes"]
+        annotations = {"source": "manually_authored_test", "episodes": [
+            {"episode_id": e["episode_id"], "game_sha256": e["sha256"],
+             "steps": [{"action": "look", "reasoning": "I will inspect the room."}]}
+            for e in entries[:2]]}
+        path = self.root / "reasoning.json"
+        path.write_text(json.dumps(annotations))
+        c.oracle_reasoning_path = str(path)
+        observed = []
+
+        class Backend(MockBackend):
+            def generate(self, messages, **kwargs):
+                observed.append(copy.deepcopy(messages))
+                return super().generate(messages, **kwargs)
+
+        summary = run(c, backend_factory=Backend, env_factory=FakeEnv)
+        self.assertEqual(summary["episodes"], 4)
+        self.assertEqual(len(observed), 4)
+        first_history = [m["content"] for m in observed[0] if m["role"] == "assistant"]
+        self.assertEqual(first_history, ["Reasoning: I will inspect the room.\nAction: look"] * 2)
+        self.assertNotIn("I will inspect the room.", json.dumps(observed[2]))  # both demos evicted
+        for context in observed:
+            self.assertTrue(all(m["content"].startswith("Reasoning:") for m in context if m["role"] == "assistant"))
+        state, rows = load_checkpoint(Path(c.output_dir))
+        self.assertEqual([r["position"] for r in rows], [2, 3, 4, 5])
+        provenance = json.loads((Path(c.output_dir) / "warm_start/provenance.json").read_text())
+        self.assertEqual(provenance["history_format"], "react")
+        self.assertEqual(provenance["reasoning_source"], "manually_authored_test")
+        self.assertIsNotNone(provenance["reasoning_annotations_sha256"])
+        self.assertEqual(json.loads((Path(c.output_dir) / "warm_start/reasoning_annotations.json").read_text()), annotations)
+        self.assertEqual(run(c, resume=True, backend_factory=Backend, env_factory=FakeEnv), summary)
+        self.assertEqual(len(observed), 4)
+
+    def test_reject_mismatched_or_malformed_reasoning(self):
+        entry = prepare_manifest(self.config.stream)["episodes"][0]
+        self.config.history_format = "react"
+        for steps, error in (([], "cover every"),
+                             ([{"action": "inventory", "reasoning": "Inspect."}], "action differs"),
+                             ([{"action": "look", "reasoning": ""}], "nonempty"),
+                             ([{"action": "look", "reasoning": "Inspect.\nAction: inventory"}], "invalid ReAct")):
+            with self.subTest(steps=steps), self.assertRaisesRegex(ValueError, error):
+                replay_oracle(self.config, entry, 0, FakeEnv, steps)
+        with self.assertRaisesRegex(ValueError, "requires reasoning"):
+            replay_oracle(self.config, entry, 0, FakeEnv)
+        c = self.config
+        c.oracle_reasoning_path = str(self.root / "bad.json")
+        Path(c.oracle_reasoning_path).write_text(json.dumps({"episodes": [
+            {"episode_id": "wrong", "game_sha256": entry["sha256"], "steps": []}
+        ] * 3}))
+        with self.assertRaisesRegex(ValueError, "identity differs"):
+            initialize_oracle_history(c, prepare_manifest(c.stream)["episodes"],
+                                      Method(c, MockBackend(c)), self.root, FakeEnv)
+
     def test_config_guards(self):
         load_config("configs/continual-heat-place-200-icl-action-history-oracle-warm3.yaml").validate()
+        load_config("configs/continual-heat-place-200-icl2-react-oracle-warm2.yaml").validate()
         for key, value in (("oracle_warm_start_episodes", -1), ("oracle_warm_start_episodes", True),
                            ("oracle_warm_start_episodes", 4), ("method", "memoryless"),
                            ("history_format", "react"), ("icl_success_only", True)):

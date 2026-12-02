@@ -1,0 +1,26 @@
+# Seed ICL-2 with verified oracle actions plus manually authored reasoning.
+# Evaluate tasks 3-200 (198 tasks); demos roll out of the window normally.
+method: icl
+output_format: react
+history_format: react
+oracle_warm_start_episodes: 2
+oracle_reasoning_path: configs/oracle/heat_place_200.seed42.first2.reasoning.json
+action_mode: admissible
+window_episodes: 3
+max_steps: 50
+output_dir: runs/heat-place-200-icl2-react-oracle-warm2-seed42
+checkpoint_interval: 10
+memory_scope: stream
+stream:
+  order: shuffled
+  seed: 42
+  data_dir: ~/.cache/alfworld
+  split: heat_place_200
+  manifest: configs/manifests/heat_place_200.seed42.json
+model:
+  path: /data/jiawei/models/Qwen3.5-9B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024

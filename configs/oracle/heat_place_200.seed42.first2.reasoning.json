@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "source": "manually_authored_by_codex",
+  "description": "Reasoning annotations for the first two seed42 heat-place-200 oracle walkthroughs. Actions come from the dataset; observations and success are verified by environment replay. No annotations for evaluation tasks.",
+  "episodes": [
+    {
+      "episode_id": "train/pick_heat_then_place_in_recep-Egg-None-Fridge-4/trial_T20190908_220801_550894",
+      "game_sha256": "223420f2938c0f9b7e0cfea9ea102f40ad6014482ecd88adaace491e1cb4a016",
+      "steps": [
+        {
+          "action": "go to countertop 3",
+          "reasoning": "The task is to heat an egg and put it in the fridge. I need to find an egg first. I will check countertop 3 for an egg."
+        },
+        {
+          "action": "take egg 3 from countertop 3",
+          "reasoning": "I see egg 3 on countertop 3. I need to take this egg so I can heat it and then put it in the fridge. The take command is available."
+        },
+        {
+          "action": "go to microwave 1",
+          "reasoning": "I am carrying egg 3. It still needs to be heated before I put it in the fridge. I will go to microwave 1 to heat it."
+        },
+        {
+          "action": "heat egg 3 with microwave 1",
+          "reasoning": "I am at microwave 1 and still carrying egg 3. The admissible command heat egg 3 with microwave 1 is available even though the microwave is closed. I will use it to heat the egg."
+        },
+        {
+          "action": "go to fridge 1",
+          "reasoning": "The observation confirms that egg 3 has been heated. I still have the egg, and the remaining goal is to put it in the fridge. I will go to fridge 1."
+        },
+        {
+          "action": "open fridge 1",
+          "reasoning": "I am at fridge 1 with the heated egg 3, but the fridge is closed. I need to open the fridge before placing the egg inside. The open command is available."
+        },
+        {
+          "action": "move egg 3 to fridge 1",
+          "reasoning": "The fridge is now open and I am carrying the heated egg 3. The command move egg 3 to fridge 1 is available. I will place the egg inside to complete the task."
+        }
+      ]
+    },
+    {
+      "episode_id": "train/pick_heat_then_place_in_recep-Cup-None-Cabinet-1/trial_T20190909_091033_436380",
+      "game_sha256": "82d3f07b82a400c737133681ec760fa903a5bc18285bf8ac2216711aa9d1a3d5",
+      "steps": [
+        {
+          "action": "go to sinkbasin 1",
+          "reasoning": "The task is to heat a cup and put it in a cabinet. I need to find a cup first. I will check sinkbasin 1 for a cup."
+        },
+        {
+          "action": "take cup 3 from sinkbasin 1",
+          "reasoning": "I see cup 3 in sinkbasin 1. This matches the requested object. I will take cup 3 so that I can heat it and then put it in a cabinet."
+        },
+        {
+          "action": "go to microwave 1",
+          "reasoning": "I am carrying cup 3. Before placing it in a cabinet, I need to heat it. I will go to microwave 1."
+        },
+        {
+          "action": "heat cup 3 with microwave 1",
+          "reasoning": "I am at microwave 1 with cup 3 in my inventory. Although the microwave is closed, the admissible command heat cup 3 with microwave 1 is available. I will heat the cup using that command."
+        },
+        {
+          "action": "go to cabinet 4",
+          "reasoning": "The observation confirms that cup 3 has been heated. I need to put this heated cup in a cabinet. I will go to cabinet 4."
+        },
+        {
+          "action": "move cup 3 to cabinet 4",
+          "reasoning": "I am at cabinet 4 and carrying the heated cup 3. The admissible command move cup 3 to cabinet 4 is available. I will use it to place the heated cup in the target cabinet."
+        }
+      ]
+    }
+  ]
+}
