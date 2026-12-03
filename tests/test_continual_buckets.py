@@ -191,6 +191,32 @@ class BucketTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "success_sampling"):
             config.validate()
 
+    def test_light_task_relevance_uses_target_lamp(self):
+        from alfworld.continual.buckets import relevance_tier, task_metadata
+        config = Config(method="ascent-buckets")
+        data = {"task_type": "look_at_obj_in_light",
+                "scene": {"floor_plan": "FloorPlan216"},
+                "pddl_params": {"object_target": "Statue", "parent_target": "",
+                                "toggle_target": "DeskLamp"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            config.stream.data_dir = tmp
+            path = Path(tmp, "traj_data.json")
+            path.write_text(json.dumps(data))
+            query = task_metadata(config, {"game": "game.tw-pddl"})
+            self.assertEqual(query["parent_target"], "DeskLamp")
+            self.assertEqual(relevance_tier(query, query), 1)
+            self.assertEqual(relevance_tier(query, {**query, "parent_target": "FloorLamp"}), 3)
+            # A lamp must not substitute for a missing placement destination.
+            data["task_type"] = "pick_and_place_simple"
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "complete task metadata"):
+                task_metadata(config, {"game": "game.tw-pddl"})
+            data["task_type"] = "look_at_obj_in_light"
+            del data["pddl_params"]["toggle_target"]
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "complete task metadata"):
+                task_metadata(config, {"game": "game.tw-pddl"})
+
     def test_explicit_batch_episode_weights(self):
         trainer = object.__new__(AscentTrainer)
         first, second = episode(), episode()

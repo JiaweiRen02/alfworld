@@ -7,11 +7,14 @@ def task_metadata(config, entry):
     # Use task labels only, never expert plans, annotations or object poses.
     path = (data_root(config.stream) / entry["game"]).with_name("traj_data.json")
     data = json.loads(path.read_text())
+    # Light tasks have no receptacle; their destination is the target lamp.
+    # Keep the checkpoint metadata key so existing placement buckets can resume.
+    destination_key = "toggle_target" if data["task_type"] == "look_at_obj_in_light" else "parent_target"
     metadata = {
         "task_type": data["task_type"],
         "floor_plan": data["scene"]["floor_plan"],
         "object_target": data["pddl_params"]["object_target"],
-        "parent_target": data["pddl_params"]["parent_target"],
+        "parent_target": data["pddl_params"].get(destination_key),
     }
     if not all(isinstance(value, str) and value for value in metadata.values()):
         raise ValueError(f"Relevant sampling requires complete task metadata: {path}")
