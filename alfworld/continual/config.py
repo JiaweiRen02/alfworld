@@ -89,6 +89,7 @@ class ProjectedKLConfig:
 @dataclass
 class Config:
     method: str = "memoryless"
+    deterministic: bool = True  # strict PyTorch/CUDA algorithms; seeds apply in both modes
     output_format: str = "react"  # react or action_only (ICL ablation)
     history_format: str = "react"  # react | previous_action_only | action_only
     oracle_warm_start_episodes: int = 0  # replay manifest prefix as demos; exclude from evaluation
@@ -141,6 +142,8 @@ class Config:
         return self.method in NTP_METHODS[1:]
 
     def validate(self):
+        if type(self.deterministic) is not bool:
+            raise ValueError("deterministic must be a boolean")
         count = self.oracle_warm_start_episodes
         if type(count) is not int or count < 0:
             raise ValueError("oracle_warm_start_episodes must be a nonnegative integer")

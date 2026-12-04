@@ -1,0 +1,49 @@
+# All six task families; seed 42; retain adaptation across family blocks.
+# Match the heat200 experiment: forward KL, Qwen3.5-9B, two optimizer steps.
+# Five-tier family-first retrieval; at most five retests per task.
+# Seed42; enforce deterministic algorithms.
+method: ascent-buckets
+deterministic: true
+action_mode: admissible
+window_episodes: 4
+max_steps: 50
+output_dir: runs/valid-seen-task-blocked-ascent-buckets-relevant5-retry5-det-seed42
+cheatsheet_max_new_tokens: 2048
+checkpoint_interval: 10
+memory_scope: stream
+stream:
+  order: task_blocked
+  seed: 42
+  task_order:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  data_dir: ~/.cache/alfworld
+  split: valid_seen
+  manifest: configs/manifests/valid_seen.task_blocked.seed42.json
+  limit: null
+model:
+  path: /data/jiawei/models/Qwen3.5-9B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024
+ascent:
+  kl_direction: forward
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  learning_rate: 0.00015
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  optimizer_steps: 2
+  logits_chunk_tokens: 32
+buckets:
+  success_sampling: relevant
+  train_batch_size: 3
+  retry_batch_size: 3
+  max_retries_per_task: 5

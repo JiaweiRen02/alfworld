@@ -2,6 +2,8 @@
 import json
 from .stream import data_root
 
+RELEVANCE_POLICY = "family_five_tier_v2"
+
 
 def task_metadata(config, entry):
     # Use task labels only, never expert plans, annotations or object poses.
@@ -23,19 +25,13 @@ def task_metadata(config, entry):
 
 def relevance_tier(query, candidate):
     """Lower is better; each candidate belongs to its highest matching tier."""
-    if query["task_type"] != candidate["task_type"]:
-        return 6
-    floor = query["floor_plan"] == candidate["floor_plan"]
     obj = query["object_target"] == candidate["object_target"]
+    if query["task_type"] != candidate["task_type"]:
+        return 4 if obj else 5
+    floor = query["floor_plan"] == candidate["floor_plan"]
     dest = query["parent_target"] == candidate["parent_target"]
     if floor and obj and dest:
         return 1
     if obj and dest:
         return 2
-    if floor and obj:
-        return 3
-    if obj:
-        return 4
-    if floor:
-        return 5
-    return 6
+    return 3

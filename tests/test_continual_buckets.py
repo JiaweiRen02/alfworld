@@ -141,25 +141,31 @@ class BucketTests(unittest.TestCase):
         candidates = [
             query,
             {**query, "floor_plan": "FloorPlan2"},
-            {**query, "parent_target": "Shelf"},
-            {**query, "floor_plan": "FloorPlan2", "parent_target": "Shelf"},
-            {**query, "object_target": "Cup"},
             {**query, "floor_plan": "FloorPlan2", "object_target": "Cup"},
+            {**query, "task_type": "clean"},
+            {**query, "task_type": "clean", "object_target": "Cup"},
         ]
-        self.assertEqual([relevance_tier(query, c) for c in candidates], [1, 2, 3, 4, 5, 6])
-        self.assertEqual(relevance_tier(query, {**query, "task_type": "clean"}), 6)
+        self.assertEqual([relevance_tier(query, c) for c in candidates], [1, 2, 3, 4, 5])
+        # Same-family weak matches always beat cross-family exact object matches.
+        for changes in ({"parent_target": "Shelf"}, {"object_target": "Cup"},
+                        {"floor_plan": "FloorPlan2", "parent_target": "Shelf"}):
+            self.assertEqual(relevance_tier(query, {**query, **changes}), 3)
         method = Method(config, MockBackend(config))
         e = episode()
         with patch("alfworld.continual.buckets.task_metadata", side_effect=candidates):
-            for i in reversed(range(6)):
+            for i in reversed(range(5)):
                 e.position = i
                 method.retain_bucket_episode(e, {}, "trace")
-        e.position = 5  # current success, tier 1; insertion order must not determine ranking
+        e.position = 4  # current success, tier 1; insertion order must not determine ranking
         keys, info = method.sample_successes(e)
-        self.assertEqual(keys, [5, 4, 3])
+        self.assertEqual(keys, [4, 3, 2])
         self.assertEqual(info["sampled_relevance_tiers"], [1, 2, 3])
+        self.assertEqual(info["relevance_policy"], "family_five_tier_v2")
+        # Sparse same-family buckets fall back to same-object cross-family first.
+        del method.success_bucket[2]
+        self.assertEqual(method.sample_successes(e)[0], [4, 3, 1])
         config.buckets.train_batch_size = 9
-        self.assertEqual(len(method.sample_successes(e)[0]), 6)
+        self.assertEqual(method.sample_successes(e)[0], [4, 3, 1, 0])
         config.buckets.train_batch_size = 3
         for record in method.success_bucket.values():
             record["relevance"] = copy.deepcopy(query)
@@ -304,6 +310,14 @@ class BucketTests(unittest.TestCase):
             for pos, record in resumed["method"]["success_bucket"].items():
                 self.assertEqual(record["retry_count"], int(pos != 0))
                 self.assertTrue(record["episode"]["outcome"]["success"])
+
+        if sampling == "relevant":
+            path = Path(config.output_dir) / "metadata.json"
+            saved = json.loads(path.read_text())
+            saved.pop("bucket_relevance_policy")
+            path.write_text(json.dumps(saved))
+            with self.assertRaisesRegex(ValueError, "relevance policy changed"):
+                run(config, resume=True, backend_factory=Backend, env_factory=Env)
 
 
 class BucketRealModelTests(unittest.TestCase):

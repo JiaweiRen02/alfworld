@@ -809,13 +809,40 @@ retests for existing experiments. Use
 Set `buckets.success_sampling: relevant` to replace random success sampling with
 top-3 task retrieval (the batch remains at most three episodes). Query using the
 current primary stream task, after inserting its trajectory. Match tiers, in order:
-same floorplan/object/destination; same object/destination; same object/floorplan;
-same object; same floorplan; remaining successes. Each candidate belongs to its
-highest matching tier; ties are sampled randomly without replacement. Matching
-tiers require the same task type. The current successful episode remains eligible.
+1. Same family (task type), floorplan, object and destination.
+2. Same family, object and destination; a different floorplan is allowed.
+3. Remaining successes from the same family.
+4. Different family, same object.
+5. Remaining successes from different families.
+
+Each candidate belongs to its highest matching tier; ties are sampled randomly
+without replacement. Lower tiers fill the batch when higher tiers have too few
+candidates. Three available same-family successes therefore exclude cross-family
+samples. The current successful episode remains eligible, without a reserved slot.
 Retrieval reads only task type, floorplan, object and destination labels from the
 verified trajectory metadata; it does not use expert plans or object locations.
 Metadata is retained in checkpoints, and update logs record query, selections and
 tiers. Failure sampling remains random with the configured retry cap. The default
 `random` preserves existing runs. A fresh heat200 configuration is provided at
 `configs/continual-heat-place-200-ascent-buckets-relevant-retry5.yaml`.
+
+The policy is recorded as `family_five_tier_v2` in run metadata and update logs.
+Old six-tier relevant runs cannot resume under this policy; start a fresh run.
+Random-sampling runs are unaffected.
+
+### Deterministic algorithm control
+
+`deterministic: true` (default), or `--deterministic`, enforces strict PyTorch
+deterministic algorithms, deterministic cuDNN, and `CUBLAS_WORKSPACE_CONFIG=:4096:8`.
+`deterministic: false`, or `--no-deterministic`, disables that enforcement, enables
+cuDNN benchmarking, and removes the cuBLAS workspace restriction before model load.
+Both modes still seed Python, NumPy and PyTorch using `stream.seed`; task ordering,
+environment seeds, greedy decoding, dropout and training settings are unchanged.
+Allowing nondeterminism does not guarantee different outcomes. Resume must retain
+the original mode; old configs without this field default to deterministic mode.
+Each invocation records requested and effective settings in `determinism.json`.
+
+The four seed42 five-tier comparisons use
+`configs/continual-valid-{seen,unseen}-task-blocked-ascent-buckets-relevant5-retry5-{det,nondet}.yaml`.
+They share the existing manifests, two optimizer steps, equal episode weights,
+three training/retry candidates, and a five-retry cap.

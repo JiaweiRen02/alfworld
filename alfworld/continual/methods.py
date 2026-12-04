@@ -89,10 +89,10 @@ class Method:
         size = min(len(keys), self.config.buckets.train_batch_size)
         if self.config.buckets.success_sampling == "random":
             return random.sample(keys, size), {}
-        from .buckets import relevance_tier
+        from .buckets import RELEVANCE_POLICY, relevance_tier
         current = (self.success_bucket if episode.outcome["success"] else self.failure_bucket)[episode.position]
         query = current["relevance"]
-        groups = {tier: [] for tier in range(1, 7)}
+        groups = {tier: [] for tier in range(1, 6)}
         for key in keys:
             groups[relevance_tier(query, self.success_bucket[key]["relevance"])].append(key)
         sampled, tiers = [], []
@@ -103,7 +103,8 @@ class Method:
                 tiers.extend([tier] * count)
             if len(sampled) == size:
                 break
-        return sampled, {"relevance_query": copy.deepcopy(query), "sampled_relevance_tiers": tiers,
+        return sampled, {"relevance_policy": RELEVANCE_POLICY,
+                         "relevance_query": copy.deepcopy(query), "sampled_relevance_tiers": tiers,
                          "sampled_task_metadata": [copy.deepcopy(self.success_bucket[k]["relevance"])
                                                    for k in sampled]}
 

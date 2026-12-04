@@ -12,6 +12,7 @@ import time
 import traceback
 import numpy as np
 from .environment import TextEnvironment
+from .buckets import RELEVANCE_POLICY
 from .cheatsheet import curator_messages
 from .logging import AttemptLog, commit_checkpoint, load_checkpoint, run_lock, write_json
 from .methods import Method
@@ -26,11 +27,14 @@ def seed_all(seed, config):
     np.random.seed(seed)
     if config.model.backend == "hf":
         # Set before CUDA/cuBLAS initialization and before loading the model.
-        os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+        if config.deterministic:
+            os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+        else:
+            os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
         import torch
-        torch.use_deterministic_algorithms(True, warn_only=False)
-        torch.backends.cudnn.benchmark = False
-        torch.backends.cudnn.deterministic = True
+        torch.use_deterministic_algorithms(config.deterministic, warn_only=False)
+        torch.backends.cudnn.benchmark = not config.deterministic
+        torch.backends.cudnn.deterministic = config.deterministic
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
@@ -77,6 +81,7 @@ def metadata(split="valid_seen", method=None):
     except (OSError, subprocess.CalledProcessError):
         commit, dirty = None, None
     return {"git_commit": commit, "git_dirty": dirty, "packages": packages,
+            "bucket_relevance_policy": RELEVANCE_POLICY,
             "python": sys.version,
             "protocol": ("streaming_adaptation_with_failure_retests_v1" if method == "ascent-buckets"
                          else f"{split}_streaming_adaptation"),
@@ -192,6 +197,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             if not resume:
                 raise ValueError("Output directory already contains a run; use --resume or a new directory")
             saved_config = json.loads((root / "config.json").read_text())
+            # Historical runs always enforced deterministic algorithms.
+            saved_config.setdefault("deterministic", True)
             # Older runs predate this storage-only setting; their checkpoints remain readable.
             saved_config.setdefault("output_format", "react")
             saved_config.setdefault("history_format", "react")
@@ -239,6 +246,9 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             if saved_config != current_config:
                 raise ValueError("Resume configuration differs from the saved configuration")
             saved_metadata = json.loads((root / "metadata.json").read_text())
+            if (config.method == "ascent-buckets" and config.buckets.success_sampling == "relevant"
+                    and saved_metadata.get("bucket_relevance_policy") != RELEVANCE_POLICY):
+                raise ValueError("Bucket relevance policy changed; start a new run")
             if (config.method == "success-only-sft"
                     and saved_metadata.get("success_only_sft_context") != "full_episode_v2"):
                 raise ValueError("Success-only SFT context changed; start a new run")
@@ -273,6 +283,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
         if config.model.backend == "hf":
             import torch
             write_json(trace_root / "determinism.json", {
+                "requested_deterministic": config.deterministic,
                 "algorithms_enabled": torch.are_deterministic_algorithms_enabled(),
                 "warn_only": torch.is_deterministic_algorithms_warn_only_enabled(),
                 "cudnn_benchmark": torch.backends.cudnn.benchmark,

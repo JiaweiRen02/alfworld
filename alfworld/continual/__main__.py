@@ -25,6 +25,8 @@ def main():
     parser.add_argument("--manifest")
     parser.add_argument("--data-dir")
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--deterministic", action=argparse.BooleanOptionalAction, default=None,
+                        help="Enforce deterministic PyTorch/CUDA algorithms (default: true); both modes keep --seed")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--window-episodes", type=int)
@@ -63,7 +65,7 @@ def main():
         config.ascent.kl_direction = args.kl_direction
     for name in ("method", "action_mode", "output_dir", "max_steps", "window_episodes", "checkpoint_interval",
                  "cheatsheet_max_new_tokens", "memory_scope", "icl_success_only", "icl_nothing_happen_only",
-                 "history_format", "oracle_warm_start_episodes"):
+                 "history_format", "oracle_warm_start_episodes", "deterministic"):
         value = getattr(args, name)
         if value is not None:
             setattr(config, name, value)
