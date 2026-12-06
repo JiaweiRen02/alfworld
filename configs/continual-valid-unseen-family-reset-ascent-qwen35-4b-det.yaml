@@ -28,6 +28,7 @@ stream:
 model:
   path: /data/jiawei/models/Qwen3.5-4B
   device: cuda:0
+  gpu_memory_gib: [22]
   backend: hf
   max_input_tokens: 65536
   context_overflow: truncate_oldest

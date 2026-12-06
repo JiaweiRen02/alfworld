@@ -74,7 +74,7 @@ class HFBackend:
         self.tokenizer = tokenizer or AutoTokenizer.from_pretrained(config.model.path, local_files_only=True)
         if model is None:
             if not config.model.device.startswith("cuda") or not torch.cuda.is_available():
-                raise RuntimeError("The 9B backend requires a CUDA device; use --backend mock for CPU control-flow tests")
+                raise RuntimeError("The HF backend requires a CUDA device; use --backend mock for CPU control-flow tests")
             device_map = {"": config.model.device}
             if config.model.devices:
                 config.validate()
@@ -94,8 +94,17 @@ class HFBackend:
                 architecture = getattr(architecture, "text_config", architecture)
                 device_map = layer_device_map(architecture.num_hidden_layers, config.model.devices)
             else:
-                free, _ = torch.cuda.mem_get_info(config.model.device)
-                if free < 24 * 1024**3:
+                free, total = torch.cuda.mem_get_info(config.model.device)
+                if config.model.gpu_memory_gib:
+                    # An explicit budget supports smaller models on shared GPUs.
+                    # Reserve 1 GiB outside PyTorch's allocator; never take more
+                    # than the requested budget or silently shrink the model.
+                    config.validate()
+                    cap = config.model.gpu_memory_gib[0] * 1024**3
+                    if cap + 1024**3 > free:
+                        raise RuntimeError("Insufficient free GPU memory for the requested cap plus 1 GiB headroom")
+                    torch.cuda.set_per_process_memory_fraction(cap / total, config.model.device)
+                elif free < 24 * 1024**3:
                     raise RuntimeError("Less than 24 GiB GPU memory is free. No quantization or device fallback is applied.")
             # Stage distillation weights on CPU only during loading, then install native
             # autograd-aware layer placement. No CPU/disk offload runs at training time.

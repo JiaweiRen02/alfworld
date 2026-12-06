@@ -16,6 +16,29 @@ import test_continual as protocol_tests
 
 
 class FamilyResetTests(unittest.TestCase):
+    def test_single_gpu_budget_preflight(self):
+        from unittest.mock import patch
+        from alfworld.continual.model import HFBackend
+        config = Config(method="ascent")
+        config.model.gpu_memory_gib = [22]
+        config.validate()
+        with patch("torch.cuda.is_available", return_value=True), \
+                patch("torch.cuda.mem_get_info", return_value=(int(23.9 * 1024**3), 80 * 1024**3)), \
+                patch("torch.cuda.set_per_process_memory_fraction") as set_cap, \
+                patch("transformers.Qwen3_5ForCausalLM.from_pretrained", side_effect=RuntimeError("reached model load")):
+            with self.assertRaisesRegex(RuntimeError, "reached model load"):
+                HFBackend(config, tokenizer=object())
+            set_cap.assert_called_once_with(22 / 80, "cuda:0")
+            config.model.gpu_memory_gib = [24]
+            with self.assertRaisesRegex(RuntimeError, "headroom"):
+                HFBackend(config, tokenizer=object())
+            config.model.gpu_memory_gib = []
+            with self.assertRaisesRegex(RuntimeError, "24 GiB"):
+                HFBackend(config, tokenizer=object())
+        config.model.gpu_memory_gib = [22, 22]
+        with self.assertRaisesRegex(ValueError, "one positive finite cap per device"):
+            config.validate()
+
     def setUp(self):
         self.fixture = protocol_tests.ProtocolTests()
         self.fixture.setUp()

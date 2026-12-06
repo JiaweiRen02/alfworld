@@ -866,3 +866,7 @@ split. There is no reset between seen and unseen inside a family; reset occurs
 only on moving to the next family. Environment seeds retain the runner convention
 `stream.seed + stream position` in each run. These are online adaptation results,
 not frozen transfer evaluation.
+
+For these 4B family-reset runs, `model.gpu_memory_gib: [22]` caps the single-GPU
+PyTorch allocator at 22 GiB. Startup requires that budget plus 1 GiB free headroom.
+Without an explicit single-GPU cap, the existing 24 GiB free-memory check remains.

@@ -225,7 +225,7 @@ class Config:
                 raise ValueError("model.device must be the first entry in model.devices")
         if self.model.gpu_memory_gib:
             import math
-            if (len(self.model.gpu_memory_gib) != len(self.model.devices)
+            if (len(self.model.gpu_memory_gib) != len(self.model.devices or [self.model.device])
                     or any(isinstance(v, bool) or not isinstance(v, (int, float))
                            or not math.isfinite(v) or v <= 0 for v in self.model.gpu_memory_gib)):
                 raise ValueError("gpu_memory_gib must specify one positive finite cap per device")
