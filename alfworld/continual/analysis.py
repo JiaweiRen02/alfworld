@@ -62,6 +62,8 @@ def summarize(root, rolling_window=20):
                       training_seconds=sum(row["training_seconds"] for row in rows))
     if any("retests" in row for row in rows):
         retries = [retry for row in rows for retry in row["retests"]]
+        solved = {row["position"] for row in rows if row["success"]}
+        solved.update(retry["position"] for retry in retries if retry["success"])
         write_json(root / "retests.json", retries)
         if retries:
             with (root / "retests.csv").open("w") as stream:
@@ -70,7 +72,7 @@ def summarize(root, rolling_window=20):
                 writer.writerows(retries)
         result.update(retest_episodes=len(retries),
                       retest_success_rate=sum(r["success"] for r in retries) / len(retries) if retries else None,
-                      solved_rate=rows[-1]["solved_rate"], solved_tasks=rows[-1]["success_bucket_size"])
+                      solved_rate=len(solved) / len(rows), solved_tasks=len(solved))
         for label, values in (("primary", rows), ("retest", retries)):
             result[label + "_cost"] = {key: sum(r.get(key, 0) for r in values)
                                       for key in ("environment_calls", "input_tokens",

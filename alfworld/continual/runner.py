@@ -323,6 +323,9 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                 restore_rng(before_oracle_rng, config)
             commit_checkpoint(root, {"next_position": position, "method": method.state_dict(),
                                     "rng": rng_state(config)}, [], model_checkpoint=False)
+        # Reporting spans the entire stream even when task-local buckets reset.
+        solved_positions = {r["position"] for r in completed if r["success"]}
+        solved_positions.update(t["position"] for r in completed for t in r.get("retests", []) if t["success"])
         for index in range(position, len(entries)):
             log = AttemptLog(trace_root, index)
             try:
@@ -333,7 +336,9 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                 if previous_task != method.current_task:
                     log.append({"event": "task_boundary", "previous_task": previous_task,
                                 "task_type": method.current_task, "memory_scope": config.memory_scope,
-                                "memory_reset": reset})
+                                "memory_reset": reset, "model_version": method.version,
+                                "success_bucket_size": len(method.success_bucket),
+                                "failure_bucket_size": len(method.failure_bucket)})
                 episode = run_episode(config, entries[index], index, method, log, env_factory)
                 # Evaluation is complete before any adaptation takes place.
                 if config.method == "dc-cumulative":
@@ -400,11 +405,15 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                                    curator_generation_seconds=update["generation_seconds"],
                                    cheatsheet_update_accepted=update["accepted"])
                 if config.method == "ascent-buckets":
+                    if episode.outcome["success"]:
+                        solved_positions.add(index)
+                    solved_positions.update(r["position"] for r in retries if r["success"])
                     summary.update(retests=retries, success_bucket_size=len(method.success_bucket),
                                    failure_bucket_size=len(method.failure_bucket),
                                    recovered_tasks=sum(r["success"] for r in retries),
                                    sampled_training_positions=update["sampled_positions"],
-                                   solved_rate=len(method.success_bucket) / (index + 1))
+                                   solved_tasks=len(solved_positions),
+                                   solved_rate=len(solved_positions) / (index + 1))
                 completed.append(summary)
                 training = config.trains_parameters
                 task_end = (index + 1 == len(entries)

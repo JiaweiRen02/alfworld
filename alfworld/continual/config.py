@@ -7,7 +7,7 @@ import yaml
 NTP_METHODS = ("history-ntp", "history-ntp-assistant", "history-ntp-assistant-success")
 ASCENT_METHODS = ("ascent", "ascent-icl", "ascent-buckets")
 METHODS = ("memoryless", "icl", "dc-cumulative", *NTP_METHODS, *ASCENT_METHODS, "tt-opsd", "success-only-sft", "sft", "sft-negative-ul", "negative-ul", "projected-kl")
-STREAM_SPLITS = ("valid_seen", "valid_unseen", "valid_heat_place", "heat_place_200")
+STREAM_SPLITS = ("valid_seen", "valid_unseen", "valid_seen_unseen", "valid_heat_place", "heat_place_200")
 
 
 @dataclass
@@ -271,8 +271,6 @@ class Config:
         cap = self.buckets.max_retries_per_task
         if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 0):
             raise ValueError("buckets.max_retries_per_task must be a nonnegative integer or null")
-        if self.method == "ascent-buckets" and self.memory_scope != "stream":
-            raise ValueError("ascent-buckets requires memory_scope: stream")
         if self.is_distillation:
             a = self.ascent
             if a.kl_direction not in ("forward", "reverse"):

@@ -21,8 +21,11 @@ class BucketTests(unittest.TestCase):
     def test_config_and_sampling(self):
         config = load_config("configs/continual-ascent-buckets.yaml").validate()
         config.memory_scope = "task_type"
-        with self.assertRaisesRegex(ValueError, "memory_scope"):
+        config.stream.order = "shuffled"
+        with self.assertRaisesRegex(ValueError, "task_blocked"):
             config.validate()
+        config.stream.order = "task_blocked"
+        config.validate()
         config.memory_scope = "stream"
         method = Method(config, MockBackend(config))
         e = episode()

@@ -24,6 +24,8 @@ class Method:
                  and self.current_task != task_type)
         if reset:
             self.history = []
+            self.success_bucket = {}
+            self.failure_bucket = {}
             self.cheatsheet = ""
             self.version = self.cheatsheet_version = 0
             if self.initial_backend is not None:

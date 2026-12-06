@@ -779,7 +779,8 @@ ICL 的 action-only 对照使用 `configs/continual-heat-place-200-icl-action-on
 ### ASCENT buckets with failure retests
 
 Run with `python -m alfworld.continual --config configs/continual-ascent-buckets.yaml`.
-This independent `ascent-buckets` method requires `memory_scope: stream`.
+This independent `ascent-buckets` method supports `memory_scope: stream` or
+`memory_scope: task_type` with a task-blocked stream.
 Each first visit stores its complete trajectory in an unbounded success/failure
 bucket. Uniformly sample up to `buckets.train_batch_size` (default 3) successes
 without replacement and perform one ASCENT update (default two optimizer steps,
@@ -846,3 +847,22 @@ The four seed42 five-tier comparisons use
 `configs/continual-valid-{seen,unseen}-task-blocked-ascent-buckets-relevant5-retry5-{det,nondet}.yaml`.
 They share the existing manifests, two optimizer steps, equal episode weights,
 three training/retry candidates, and a five-retry cap.
+
+### Family-isolated Qwen3.5-4B comparisons
+
+`memory_scope: task_type` restores the initial LoRA adapter, optimizer, training
+step counter, replay state and RNG at each family transition. It also clears both
+success and failure buckets: failures from a completed family are not retried in
+later families. Frozen base weights stay unchanged. Cumulative success/solved
+statistics still include completed families; bucket sizes describe only the
+current family. Each family end is checkpointed, including before a resume.
+
+The six `configs/continual-valid-*-family-reset-*-qwen35-4b-det.yaml` presets compare
+original ASCENT and five-tier top-3 on seen (140), unseen (134), and combined (274)
+tasks using seed42 and deterministic algorithms. The `valid_seen_unseen` combined
+manifest concatenates the existing seen block then unseen block within each
+family, preserving their original seed42 orders and prefixing IDs with the source
+split. There is no reset between seen and unseen inside a family; reset occurs
+only on moving to the next family. Environment seeds retain the runner convention
+`stream.seed + stream position` in each run. These are online adaptation results,
+not frozen transfer evaluation.

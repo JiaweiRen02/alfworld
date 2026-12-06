@@ -1,0 +1,46 @@
+# Model: Qwen/Qwen3.5-4B @ 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+# All six task families; seed 42; reset model, optimizer and buckets at family boundaries.
+# Match the heat200 experiment: forward KL, Qwen3.5-4B, two optimizer steps.
+# Original single-success-episode ASCENT baseline, without failure retests.
+method: ascent
+deterministic: true
+action_mode: admissible
+window_episodes: 4
+max_steps: 50
+output_dir: runs/valid-seen-unseen-family-reset-ascent-qwen35-4b-det-seed42
+cheatsheet_max_new_tokens: 2048
+checkpoint_interval: 10
+memory_scope: task_type
+stream:
+  order: task_blocked
+  seed: 42
+  task_order:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  data_dir: ~/.cache/alfworld
+  split: valid_seen_unseen
+  manifest: configs/manifests/valid_seen_unseen.task_blocked.seed42.json
+  limit: null
+model:
+  path: /data/jiawei/models/Qwen3.5-4B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024
+ascent:
+  kl_direction: forward
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  learning_rate: 0.00015
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  optimizer_steps: 2
+  logits_chunk_tokens: 32
+  replay_buffer_size: 1
+  replay_batch_size: 4
