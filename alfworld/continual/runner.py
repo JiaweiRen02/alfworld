@@ -12,7 +12,7 @@ import time
 import traceback
 import numpy as np
 from .environment import TextEnvironment
-from .buckets import RELEVANCE_POLICY
+from .buckets import DMPO_REFERENCE, RELEVANCE_POLICY
 from .cheatsheet import curator_messages
 from .logging import AttemptLog, commit_checkpoint, load_checkpoint, run_lock, write_json
 from .methods import Method
@@ -82,6 +82,7 @@ def metadata(split="valid_seen", method=None):
         commit, dirty = None, None
     return {"git_commit": commit, "git_dirty": dirty, "packages": packages,
             "bucket_relevance_policy": RELEVANCE_POLICY,
+            "dmpo_reference_policy": DMPO_REFERENCE,
             "python": sys.version,
             "protocol": ("streaming_adaptation_with_failure_retests_v1" if method == "ascent-buckets"
                          else f"{split}_streaming_adaptation"),
@@ -248,6 +249,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             if saved_config != current_config:
                 raise ValueError("Resume configuration differs from the saved configuration")
             saved_metadata = json.loads((root / "metadata.json").read_text())
+            if config.buckets.dmpo and saved_metadata.get("dmpo_reference_policy") != DMPO_REFERENCE:
+                raise ValueError("DMPO reference policy changed; start a new run")
             if (config.method == "ascent-buckets" and config.buckets.success_sampling == "relevant"
                     and saved_metadata.get("bucket_relevance_policy") != RELEVANCE_POLICY):
                 raise ValueError("Bucket relevance policy changed; start a new run")

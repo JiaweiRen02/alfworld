@@ -849,8 +849,11 @@ The preference bucket is checkpointed and follows the existing task-reset policy
 The implementation uses Eq. 16, summing the response token log probabilities
 within each turn under its recorded rollout prefix and applying the paper's
 turn weights separately to the chosen and rejected trajectories. The reference
-is the frozen base with LoRA disabled. DMPO shares the ASCENT adapter and AdamW
-optimizer. The heat200 preset starts with `buckets.dmpo_beta: 0.1` and
+for the entire bucket is the active LoRA immediately after this round's ASCENT
+distillation, the same policy that generated the retests. Each round takes a
+single DMPO step from its reference, so the pre-step loss is always log(2).
+The gradient still depends on the weighted chosen and rejected responses.
+DMPO shares the ASCENT adapter and AdamW optimizer. The heat200 preset starts with `buckets.dmpo_beta: 0.1` and
 `buckets.dmpo_gamma: 0.9`. The primary attempt's `dmpo_update.json` records the
 loss, pair positions, and model versions for each triggered update.
 [Direct Multi-Turn Preference Optimization for Language Agents](https://arxiv.org/pdf/2406.14868)

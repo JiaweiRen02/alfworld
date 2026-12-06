@@ -1,5 +1,6 @@
 """Methods own retained state and step/episode adaptation policy."""
 import copy
+from .buckets import DMPO_REFERENCE
 from .cheatsheet import curator_messages, extract_cheatsheet, reference_message
 from .prompting import action_only_history, system_message
 
@@ -94,6 +95,7 @@ class Method:
         before = self.version
         self.version += 1
         return {**result, "kind": "dmpo", "pair_positions": list(self.preference_bucket),
+                "reference_policy": DMPO_REFERENCE, "reference_model_version": before,
                 "version_before": before, "version_after": self.version}
 
     def sample_failures(self):

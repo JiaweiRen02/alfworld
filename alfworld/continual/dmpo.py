@@ -45,34 +45,26 @@ def train_preferences(trainer, pairs, beta, gamma):
     model = trainer.model
     model.eval()
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    # Activate layer checkpointing while scoring the same dropout-free policy in
-    # both passes, including when ASCENT uses LoRA dropout.
+    # Checkpoint decoder layers while keeping the distilled rollout policy in eval mode.
     for layer in model.modules():
         if isinstance(layer, GradientCheckpointingLayer):
             layer.training = True
     trainer.optimizer.zero_grad(set_to_none=True)
-    losses = []
     try:
+        # The reference is a frozen snapshot of the active post-ASCENT LoRA.
+        # At the only evaluation point (before the sole optimizer step), every
+        # log-ratio is zero. The loss is log(2) and its margin derivative is
+        # -1/2. Only the active policy contributes a gradient (Eq. 17).
+        slope = -0.5 / len(pairs)
         for chosen, rejected in pairs:
-            turns = [(step, sign * beta * turn_weight(t, len(steps), gamma))
-                     for steps, sign in ((chosen, 1), (rejected, -1))
-                     for t, step in enumerate(steps) if step["output_token_ids"]]
-            margin = 0.
-            with torch.no_grad():
-                for step, weight in turns:
-                    if weight:
-                        with model.disable_adapter():
-                            reference = response_logp(trainer, step)
-                        margin += weight * (response_logp(trainer, step) - reference).item()
-            if not math.isfinite(margin):
-                raise RuntimeError("Non-finite DMPO preference margin")
-            margin = torch.tensor(margin, dtype=torch.float64)
-            losses.append(F.softplus(-margin).item())
-            # d[-log sigmoid(m)]/dm, averaged across the whole bucket.
-            slope = -torch.sigmoid(-margin).item() / len(pairs)
-            for step, weight in turns:
-                if weight:
-                    (response_logp(trainer, step) * (slope * weight)).backward()
+            for steps, sign in ((chosen, 1), (rejected, -1)):
+                for t, step in enumerate(steps):
+                    weight = sign * beta * turn_weight(t, len(steps), gamma)
+                    if weight and step["output_token_ids"]:
+                        logp = response_logp(trainer, step)
+                        if not torch.isfinite(logp):
+                            raise RuntimeError("Non-finite DMPO response log probability")
+                        (logp * (slope * weight)).backward()
         norm = torch.nn.utils.clip_grad_norm_(trainer.parameters, trainer.config.max_grad_norm,
                                               error_if_nonfinite=True)
         trainer.optimizer.step()
@@ -82,5 +74,5 @@ def train_preferences(trainer, pairs, beta, gamma):
         model.gradient_checkpointing_disable()
         model.eval()
     return {"optimizer_steps": 1, "total_optimizer_steps": trainer.steps,
-            "loss": sum(losses) / len(losses), "gradient_norm": norm.item(),
+            "loss": math.log(2.0), "gradient_norm": norm.item(),
             "beta": beta, "gamma": gamma, "seconds": time.perf_counter() - start}

@@ -1,4 +1,6 @@
+import copy
 import json
+import math
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,6 +51,8 @@ class DmpoTests(unittest.TestCase):
         for i, expected in ((2, {0, 1}), (3, {0, 1, 3})):
             update = json.loads((root / rows[i]["attempt_dir"] / "dmpo_update.json").read_text())
             self.assertEqual(set(update["pair_positions"]), expected)
+            self.assertEqual(update["reference_policy"], "post_ascent_lora")
+            self.assertEqual(update["reference_model_version"], rows[i]["retests"][0]["model_version"])
         self.assertEqual(set(state["method"]["preference_bucket"]), {0, 1, 3})
 
     def test_pair_uses_latest_failure_and_resets_with_task(self):
@@ -110,26 +114,25 @@ class DmpoTests(unittest.TestCase):
         pairs = [([a, b], [c]), ([b], [a])]
         beta = config.buckets.dmpo_beta
 
-        def logp(s):
+        def logp(policy, s):
             prefix, target = s["input_token_ids"], s["output_token_ids"]
-            logits = model(input_ids=torch.tensor([prefix + target[:-1]]), use_cache=False).logits
+            logits = policy(input_ids=torch.tensor([prefix + target[:-1]]), use_cache=False).logits
             return -F.cross_entropy(logits[0, -len(target):], torch.tensor(target), reduction="sum")
 
-        def ratio(s):
-            with model.disable_adapter(), torch.no_grad():
-                ref = logp(s)
-            return logp(s) - ref
-
-        ra, rb, rc = map(ratio, [a, b, c])
-        margins = torch.stack([ra + rb / 3 - rc, rb - ra])
-        loss = -F.logsigmoid(beta * margins).mean()
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(trainer.parameters, config.ascent.max_grad_norm)
-        expected = [p.detach() - 0.2 * p.grad for p in trainer.parameters]
-        trainer.optimizer.zero_grad(set_to_none=True)
-        update = backend.dmpo_update(pairs)
-        self.assertAlmostEqual(update["loss"], loss.item(), places=6)
-        self.assertEqual((trainer.steps, update["optimizer_steps"]), (1, 1))
-        for p, value in zip(trainer.parameters, expected):
-            torch.testing.assert_close(p, value, rtol=1e-5, atol=1e-7)
+        for round_number in (1, 2):
+            frozen_ref = copy.deepcopy(model).eval().requires_grad_(False)
+            ra, rb, rc = [logp(model, s) - logp(frozen_ref, s) for s in (a, b, c)]
+            margins = torch.stack([ra + rb / 3 - rc, rb - ra])
+            loss = -F.logsigmoid(beta * margins).mean()
+            loss.backward()
+            norm = torch.nn.utils.clip_grad_norm_(trainer.parameters, config.ascent.max_grad_norm)
+            self.assertGreater(norm.item(), 0.0)
+            expected = [p.detach() - 0.2 * p.grad for p in trainer.parameters]
+            trainer.optimizer.zero_grad(set_to_none=True)
+            update = backend.dmpo_update(pairs)
+            self.assertAlmostEqual(update["loss"], math.log(2))
+            self.assertAlmostEqual(update["loss"], loss.item(), places=6)
+            self.assertEqual((trainer.steps, update["optimizer_steps"]), (round_number, 1))
+            for p, value in zip(trainer.parameters, expected):
+                torch.testing.assert_close(p, value, rtol=1e-5, atol=1e-7)
         self.assertEqual([turn_weight(1, 2, g) for g in (0, 1)], [0, 0.5])

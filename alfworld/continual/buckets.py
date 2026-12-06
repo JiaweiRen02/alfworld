@@ -2,6 +2,7 @@
 import json
 from .stream import data_root
 
+DMPO_REFERENCE = "post_ascent_lora"
 RELEVANCE_POLICY = "family_five_tier_v2"
 
 
