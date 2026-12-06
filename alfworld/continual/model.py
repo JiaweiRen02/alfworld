@@ -282,6 +282,11 @@ class HFBackend:
                       loss_scope="current_response_including_eos")
         return result
 
+    def dmpo_update(self, pairs):
+        from .dmpo import train_preferences
+        return train_preferences(self.trainer, pairs, self.config.buckets.dmpo_beta,
+                                 self.config.buckets.dmpo_gamma)
+
     def distill_batch(self, episodes):
         records = [success_record(e)[0] for e in episodes]
         ids = [self.tokenizer.encode(record, add_special_tokens=False) for record in records]
@@ -436,6 +441,11 @@ class MockBackend:
             self.updates += 1
         return {"kind": "success-only-sft", "mock": True, "optimizer_steps": 0,
                 "skipped": not bool(retained), "retained_steps": retained, "loss": None}
+
+    def dmpo_update(self, pairs):
+        self.updates += 1
+        return {"mock": True, "optimizer_steps": 0, "simulated_optimizer_steps": 1,
+                "loss": None, "seconds": 0.0}
 
     def distill_batch(self, episodes):
         records = [success_record(e)[0] for e in episodes]

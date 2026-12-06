@@ -831,6 +831,30 @@ The policy is recorded as `family_five_tier_v2` in run metadata and update logs.
 Old six-tier relevant runs cannot resume under this policy; start a fresh run.
 Random-sampling runs are unaffected.
 
+### DMPO after successful retests
+
+Use `--dmpo --output-dir <fresh-run-directory>` with an `ascent-buckets` preset,
+or run the heat200 preset directly:
+
+```bash
+.venv/bin/python -m alfworld.continual --config configs/continual-heat-place-200-ascent-buckets-relevant-retry5-dmpo.yaml
+```
+
+Each successful retest contributes one pair with the latest failed attempt for
+the same stream position and seed. After all retests for the primary episode
+finish, a batch with at least one recovery triggers one optimizer step over all
+pairs accumulated in the current memory scope. Each pair has equal weight.
+The preference bucket is checkpointed and follows the existing task-reset policy.
+
+The implementation uses Eq. 16, summing the response token log probabilities
+within each turn under its recorded rollout prefix and applying the paper's
+turn weights separately to the chosen and rejected trajectories. The reference
+is the frozen base with LoRA disabled. DMPO shares the ASCENT adapter and AdamW
+optimizer. The heat200 preset starts with `buckets.dmpo_beta: 0.1` and
+`buckets.dmpo_gamma: 0.9`. The primary attempt's `dmpo_update.json` records the
+loss, pair positions, and model versions for each triggered update.
+[Direct Multi-Turn Preference Optimization for Language Agents](https://arxiv.org/pdf/2406.14868)
+
 ### Deterministic algorithm control
 
 `deterministic: true` (default), or `--deterministic`, enforces strict PyTorch

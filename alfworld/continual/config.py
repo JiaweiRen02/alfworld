@@ -1,6 +1,7 @@
 """Experiment configuration, independent of the legacy training configuration."""
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+import math
 import yaml
 
 
@@ -68,6 +69,9 @@ class BucketConfig:
     train_batch_size: int = 3
     retry_batch_size: int = 3
     max_retries_per_task: int | None = None  # excludes first visit; None = unlimited
+    dmpo: bool = False
+    dmpo_beta: float = 0.1
+    dmpo_gamma: float = 0.9
 
 
 @dataclass
@@ -268,6 +272,16 @@ class Config:
                 raise ValueError(f"buckets.{name} must be a positive integer")
         if self.buckets.success_sampling not in ("random", "relevant"):
             raise ValueError("buckets.success_sampling must be random or relevant")
+        if not isinstance(self.buckets.dmpo, bool):
+            raise ValueError("buckets.dmpo must be a boolean")
+        if self.buckets.dmpo and self.method != "ascent-buckets":
+            raise ValueError("DMPO requires ascent-buckets")
+        for name in ("dmpo_beta", "dmpo_gamma"):
+            value = getattr(self.buckets, name)
+            if type(value) not in (float, int) or not math.isfinite(value):
+                raise ValueError(f"buckets.{name} must be a finite number")
+        if self.buckets.dmpo_beta <= 0 or not 0 <= self.buckets.dmpo_gamma <= 1:
+            raise ValueError("DMPO requires beta > 0 and gamma in [0, 1]")
         cap = self.buckets.max_retries_per_task
         if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 0):
             raise ValueError("buckets.max_retries_per_task must be a nonnegative integer or null")

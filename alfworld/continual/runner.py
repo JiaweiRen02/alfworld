@@ -218,6 +218,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             saved_config.setdefault("buckets", asdict(BucketConfig()))
             saved_config["buckets"].setdefault("max_retries_per_task", None)
             saved_config["buckets"].setdefault("success_sampling", "random")
+            for key in ("dmpo", "dmpo_beta", "dmpo_gamma"):
+                saved_config["buckets"].setdefault(key, getattr(BucketConfig(), key))
             saved_config.setdefault("projected_kl", asdict(ProjectedKLConfig()))
             saved_config.setdefault("ascent", asdict(AscentConfig()))
             saved_config["ascent"].setdefault("kl_direction", "forward")
@@ -380,6 +382,11 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                         finally:
                             retry_log.close()
 
+                dmpo = None
+                if config.buckets.dmpo and any(r["success"] for r in retries):
+                    dmpo = method.update_preferences()
+                    write_json(log.path / "dmpo_update.json", dmpo)
+
                 summary = {"position": index, "episode_id": episode.episode_id,
                            "task_type": episode.task_type, "attempt_dir": str(log.path.relative_to(root)),
                            "memory_scope": config.memory_scope, "memory_reset_before": reset,
@@ -391,6 +398,12 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                            "reasoning_characters": sum(len(s["reasoning"] or "") for s in episode.steps),
                            "generation_seconds": sum(s["generation_seconds"] for s in episode.steps),
                            "training_seconds": update.get("seconds", 0.0) if update else 0.0}
+                if config.buckets.dmpo:
+                    summary.update(preference_bucket_size=len(method.preference_bucket),
+                                   dmpo_optimizer_steps=dmpo["optimizer_steps"] if dmpo else 0,
+                                   dmpo_loss=dmpo["loss"] if dmpo else None)
+                    if dmpo:
+                        summary["training_seconds"] += dmpo["seconds"]
                 if config.method in ("negative-ul", "projected-kl"):
                     summary.update(negative_feedback_count=update["negative_feedback_count"],
                                    optimizer_steps=update["optimizer_steps"])

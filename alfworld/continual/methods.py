@@ -11,6 +11,7 @@ class Method:
         self.history = []
         self.success_bucket = {}
         self.failure_bucket = {}
+        self.preference_bucket = {}
         self.version = 0
         self.cheatsheet = ""
         self.cheatsheet_version = 0
@@ -26,6 +27,7 @@ class Method:
             self.history = []
             self.success_bucket = {}
             self.failure_bucket = {}
+            self.preference_bucket = {}
             self.cheatsheet = ""
             self.version = self.cheatsheet_version = 0
             if self.initial_backend is not None:
@@ -73,10 +75,26 @@ class Method:
             record["relevance"] = (copy.deepcopy(previous["relevance"]) if "relevance" in previous
                                    else task_metadata(self.config, entry))
         if episode.outcome["success"]:
+            if retry and self.config.buckets.dmpo:
+                # The chosen trajectory lives in success_bucket at this position.
+                self.preference_bucket[position] = {
+                    "rejected_attempt": previous["attempt_dir"],
+                    "rejected_steps": [{key: step[key] for key in ("input_token_ids", "output_token_ids")}
+                                       for step in previous["episode"]["steps"]],
+                }
             self.success_bucket[position] = record
             self.failure_bucket.pop(position, None)
         else:
             self.failure_bucket[position] = record
+
+    def update_preferences(self):
+        pairs = [(self.success_bucket[k]["episode"]["steps"], record["rejected_steps"])
+                 for k, record in self.preference_bucket.items()]
+        result = self.backend.dmpo_update(pairs)
+        before = self.version
+        self.version += 1
+        return {**result, "kind": "dmpo", "pair_positions": list(self.preference_bucket),
+                "version_before": before, "version_after": self.version}
 
     def sample_failures(self):
         import random
@@ -217,11 +235,14 @@ class Method:
         if self.config.method == "ascent-buckets":
             state.update(success_bucket=copy.deepcopy(self.success_bucket),
                          failure_bucket=copy.deepcopy(self.failure_bucket))
+        if self.config.buckets.dmpo:
+            state["preference_bucket"] = copy.deepcopy(self.preference_bucket)
         return state
 
     def load_state_dict(self, state):
         self.success_bucket = copy.deepcopy(state.get("success_bucket", {}))
         self.failure_bucket = copy.deepcopy(state.get("failure_bucket", {}))
+        self.preference_bucket = copy.deepcopy(state.get("preference_bucket", {}))
         self.history = state["history"]
         self.version = state["version"]
         self.cheatsheet = state.get("cheatsheet", "")
