@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "source": "manually_authored_by_codex",
+  "episodes": [
+    {
+      "episode_id": "valid_seen/pick_two_obj_and_place-ToiletPaper-None-Toilet-408/trial_T20190909_080302_174780",
+      "game_sha256": "f4c5395a21b036b4ceb7ab142d166422fe64778cc8c54ea8124d71fdee6fa593",
+      "steps": [
+        {
+          "action": "go to toiletpaperhanger 1",
+          "reasoning": "I need two rolls on the toilet. I will check the paper hanger for the first."
+        },
+        {
+          "action": "take toiletpaper 4 from toiletpaperhanger 1",
+          "reasoning": "The hanger has roll 4. I can take it to the toilet."
+        },
+        {
+          "action": "go to toilet 1",
+          "reasoning": "I have the first roll and need to carry it to the toilet."
+        },
+        {
+          "action": "move toiletpaper 4 to toilet 1",
+          "reasoning": "I can leave roll 4 on the toilet before looking for the second."
+        },
+        {
+          "action": "go to garbagecan 1",
+          "reasoning": "One roll is in place. I will check the garbage can for another."
+        },
+        {
+          "action": "take toiletpaper 1 from garbagecan 1",
+          "reasoning": "Roll 1 is distinct from the one I already placed. I can take it."
+        },
+        {
+          "action": "go to toilet 1",
+          "reasoning": "I have the second roll and need to return to the same toilet."
+        },
+        {
+          "action": "move toiletpaper 1 to toilet 1",
+          "reasoning": "Placing roll 1 with roll 4 will complete the pair."
+        }
+      ]
+    },
+    {
+      "episode_id": "valid_seen/pick_two_obj_and_place-SprayBottle-None-Toilet-402/trial_T20190910_222914_814642",
+      "game_sha256": "5d49c7eaa9655f60ad7106cad650c68be48afa047cac7c8a008396a0aeb712e5",
+      "steps": [
+        {
+          "action": "go to garbagecan 1",
+          "reasoning": "I need two spray bottles on the toilet. I will check the garbage can first."
+        },
+        {
+          "action": "take spraybottle 1 from garbagecan 1",
+          "reasoning": "Spray bottle 1 is here. I can carry it to the toilet."
+        },
+        {
+          "action": "go to toilet 1",
+          "reasoning": "I have the first bottle and need to reach the toilet."
+        },
+        {
+          "action": "move spraybottle 1 to toilet 1",
+          "reasoning": "I can put bottle 1 on the toilet and free my hands for the second."
+        },
+        {
+          "action": "go to cabinet 3",
+          "reasoning": "I still need one more spray bottle. I will check cabinet 3."
+        },
+        {
+          "action": "open cabinet 3",
+          "reasoning": "The cabinet is closed. I need to open it to reach its contents."
+        },
+        {
+          "action": "take spraybottle 2 from cabinet 3",
+          "reasoning": "I can take spray bottle 2, a different bottle from the first."
+        },
+        {
+          "action": "go to toilet 1",
+          "reasoning": "I need to carry the second bottle back to the same toilet."
+        },
+        {
+          "action": "move spraybottle 2 to toilet 1",
+          "reasoning": "Putting bottle 2 on the toilet alongside bottle 1 completes the pair."
+        }
+      ]
+    }
+  ]
+}

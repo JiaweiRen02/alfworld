@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "source": "manually_authored_by_codex",
+  "episodes": [
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Statue-None-DeskLamp-216/trial_T20190909_193045_208933",
+      "game_sha256": "1c61023e3a9fa4ae6429a4be324d44e80cabf0b933cbecd757fce3225ebb17d5",
+      "steps": [
+        {
+          "action": "go to sidetable 1",
+          "reasoning": "I need a statue and a desk lamp. I will look on the side table."
+        },
+        {
+          "action": "use desklamp 1",
+          "reasoning": "The desk lamp is here. I can switch it on before picking up the statue."
+        },
+        {
+          "action": "take statue 2 from sidetable 1",
+          "reasoning": "With the lamp on, I can pick up statue 2 here to examine it in the light."
+        }
+      ]
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Laptop-None-DeskLamp-328/trial_T20190908_201550_622420",
+      "game_sha256": "3e234ea52fc2598772e333f8d095a80f15d80958b08382329c5dd3f5451a11b5",
+      "steps": [
+        {
+          "action": "go to desk 1",
+          "reasoning": "I need to examine a laptop under a desk lamp. I will check the desk."
+        },
+        {
+          "action": "use desklamp 1",
+          "reasoning": "I can use the desk lamp here to light the work area."
+        },
+        {
+          "action": "take laptop 1 from desk 1",
+          "reasoning": "The lamp is on, and laptop 1 is within reach on the desk. I can pick it up here."
+        }
+      ]
+    }
+  ]
+}

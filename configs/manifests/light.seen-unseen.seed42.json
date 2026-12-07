@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "split": "valid_seen_unseen",
+  "order": "task_blocked",
+  "seed": 42,
+  "task_order": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "episodes": [
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Statue-None-DeskLamp-216/trial_T20190909_193045_208933",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Statue-None-DeskLamp-216/trial_T20190909_193045_208933/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "1c61023e3a9fa4ae6429a4be324d44e80cabf0b933cbecd757fce3225ebb17d5",
+      "trajectory_sha256": "0c58a7014cd0a4d4b01e5af5c65dd0363d249d6117fc6b214b9f3d8f0ef0ceaf",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Laptop-None-DeskLamp-328/trial_T20190908_201550_622420",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Laptop-None-DeskLamp-328/trial_T20190908_201550_622420/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "3e234ea52fc2598772e333f8d095a80f15d80958b08382329c5dd3f5451a11b5",
+      "trajectory_sha256": "86eecb765eb181fc1e70f3d1b444b74a826a7b65b76d3c234a5def35b1bea46b",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-KeyChain-None-DeskLamp-327/trial_T20190906_202601_548273",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-KeyChain-None-DeskLamp-327/trial_T20190906_202601_548273/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "a327941eb42974c2e787cd5522dd7ab198a1452c18ac716b7094a30b7020de61",
+      "trajectory_sha256": "06d457cd122140d6e30b6030c07a8160f0722de00a7f14b93ab1585bbade33e7",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Pillow-None-DeskLamp-323/trial_T20190908_053153_077977",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Pillow-None-DeskLamp-323/trial_T20190908_053153_077977/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "4a2d09b3a7eba449f42984bd4c9550e2ec10e63e711941bb932eb5e49f7e0bb4",
+      "trajectory_sha256": "685d34c49aad39a22bcad254115ce166b07ade39d701975182bf2ae00f168422",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-CD-None-DeskLamp-320/trial_T20190907_224451_655673",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-CD-None-DeskLamp-320/trial_T20190907_224451_655673/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "3d484d5545d0cc32dcca4f10ffce5e055001722aa7ea49df8addf3d913996c65",
+      "trajectory_sha256": "64a49bc1a8a22ecf14b0f247d074d76e6117ae0c140b538d7e05a960abb113d4",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Pillow-None-DeskLamp-302/trial_T20190909_150916_682139",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Pillow-None-DeskLamp-302/trial_T20190909_150916_682139/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "474edd87498404161c26d4e411f0df03385eb283cdd2c4e07c232c081b3bebf3",
+      "trajectory_sha256": "1f116650881ddf9589146a5a7868561725fbde4d16bb0f42d4155f84bf0fbd49",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-AlarmClock-None-DeskLamp-323/trial_T20190909_044715_250790",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-AlarmClock-None-DeskLamp-323/trial_T20190909_044715_250790/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "cc1bd653b87a7371f7bcd951dd90743d4ad08db8ad1584a3be2e6163b07d0dd0",
+      "trajectory_sha256": "8530ee9e0cf8409af67a42b69afcbf9fd97a61582ca2b962752aad237e3f762f",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Bowl-None-DeskLamp-301/trial_T20190909_150719_492274",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Bowl-None-DeskLamp-301/trial_T20190909_150719_492274/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "b678fd904e5d413c2b195239ee467cd9c9a2a2fcb6cdac77c5cad591a73c6de3",
+      "trajectory_sha256": "7e70704d68640ba4f477249ae6c66dfa1d0b28a02f78df64d572b0072ff2fe07",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Vase-None-DeskLamp-303/trial_T20190907_150418_457594",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Vase-None-DeskLamp-303/trial_T20190907_150418_457594/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "d910277e83b829f8e53b7520adfc642ed8f3bcc22ffd007d9a994e0a375fad22",
+      "trajectory_sha256": "b68cea04f201c123f81a2746dff766886559cd050d6c8292058f77773aa0c493",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Box-None-DeskLamp-205/trial_T20190907_074425_330493",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Box-None-DeskLamp-205/trial_T20190907_074425_330493/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "ae2a20da2e4a473b8a8e2893e7ee2a06a1f955737b2d8f010970d940ca823fd8",
+      "trajectory_sha256": "df472c0f3d50ff50a557155d4eb7e17131eb2c3d1bc8d9cb0f28565b608de364",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-Bowl-None-DeskLamp-316/trial_T20190908_230702_962704",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-Bowl-None-DeskLamp-316/trial_T20190908_230702_962704/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "72176a87fab004089b00c81006bde25dd02767e0bf24ac46e77889d88526d892",
+      "trajectory_sha256": "4ea5307f8fd5f08d5ced06f5f2ffca1dcbc58a764da31432475511a8727e0fb4",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-CD-None-DeskLamp-302/trial_T20190907_154618_526741",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-CD-None-DeskLamp-302/trial_T20190907_154618_526741/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "dbe0e0cc7b1c20680573cf051f64587d4895b365dda0f6c84f4a5454460429a3",
+      "trajectory_sha256": "002dadbe44246680e07a76818b65a114d91580af3015d0375189c83efdecbebd",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_seen/look_at_obj_in_light-CD-None-DeskLamp-314/trial_T20190907_114323_767231",
+      "game": "json_2.1.1/valid_seen/look_at_obj_in_light-CD-None-DeskLamp-314/trial_T20190907_114323_767231/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "f4c48d6af8104c614c166991df0045831d81a74bd034da004cb954c3382bf3bd",
+      "trajectory_sha256": "06966b5fbd022b8581fe081e28a85e3057abfff97275b117359886903e64e475",
+      "source_split": "valid_seen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Mug-None-DeskLamp-308/trial_T20190908_201444_037645",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Mug-None-DeskLamp-308/trial_T20190908_201444_037645/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "e03ee9d5ca24fd967be9c8350c31c44df3da17ebdc7f89789ee6be4327f5d166",
+      "trajectory_sha256": "3acfff89d41d9d144d5cfe8d175224517754ee7ed9053bf9e431422e22c731e1",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Pencil-None-DeskLamp-308/trial_T20190908_220656_510400",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Pencil-None-DeskLamp-308/trial_T20190908_220656_510400/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "86bf7ead13e680e8487d168b7cabf7174afdd055c33dd569367f965a3e13fd68",
+      "trajectory_sha256": "d5f6e9c12b6fa877e077274c7bdf587bc979c7cf579fe29b650a0505a0eddd76",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Bowl-None-DeskLamp-308/trial_T20190907_133935_066606",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Bowl-None-DeskLamp-308/trial_T20190907_133935_066606/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "61268b6811bd8c54cc9c6afe66a3a1b4f0c0c85956a7cfb1514217ae55615570",
+      "trajectory_sha256": "1697db1d7437efdee6d65bde683a0d3295387a5fb8c3f9895c55ba848dcae6e0",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-CD-None-DeskLamp-308/trial_T20190908_141958_463362",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-CD-None-DeskLamp-308/trial_T20190908_141958_463362/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "8747b74360786305aa3b4aa5dd6c94e88ee27c83d9d94e33c821ae4f88309845",
+      "trajectory_sha256": "ca4c19da0a3b4c215b90bea04be9d8ef74efdf14ccf368dd554667122391db21",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Mug-None-DeskLamp-308/trial_T20190908_201421_021646",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Mug-None-DeskLamp-308/trial_T20190908_201421_021646/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "e6bebd16f7fbf7e9ad973ccfde12feda4ac96984eedc357caff1ec7c0e97f3f3",
+      "trajectory_sha256": "941b028aaff36c0de26455f96ecf3caf1c9c4d9e6e2632463175a3186e51b169",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-CD-None-DeskLamp-308/trial_T20190908_141942_810052",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-CD-None-DeskLamp-308/trial_T20190908_141942_810052/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "2abfd34d42236de6f1930c299ffb8e69a6c6af09da48edde3aa6e73db56e9bfa",
+      "trajectory_sha256": "22f13e5d86cdd17a27910c82f3f44deff7d0ec14d0bb20c7ef9e727ba41d374e",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Pencil-None-DeskLamp-308/trial_T20190908_220604_010430",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Pencil-None-DeskLamp-308/trial_T20190908_220604_010430/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "2afa7c7266ce0890b824a09d78a5526db0a2e9ef81b232a748d838fd54e6d134",
+      "trajectory_sha256": "5722b2f3ef73b2d62388df0054c144e20cc7e223213039836a45118a9c843d27",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-AlarmClock-None-DeskLamp-308/trial_T20190908_222933_607649",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-AlarmClock-None-DeskLamp-308/trial_T20190908_222933_607649/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "b7d347141ccbf56c2a8e6746fde25a5364caf5c285834939466ea811bb166bff",
+      "trajectory_sha256": "657ff6402ecd626e0f7b10d2a5be99f4a0a994a2479b6ba8ac10debad96a955a",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Mug-None-DeskLamp-308/trial_T20190908_161733_213242",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Mug-None-DeskLamp-308/trial_T20190908_161733_213242/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "356e5f8b0c7fdcf146f2bf0d3c7947ca7489ed098fbd8c2da57a64a0af4ac650",
+      "trajectory_sha256": "30b57875bb2eff2ca77972aa606a91773d336329c2919274e182738f75103542",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Book-None-DeskLamp-308/trial_T20190908_020029_636862",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Book-None-DeskLamp-308/trial_T20190908_020029_636862/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "17fa4bb7f6f5f59576678c69b4ddc39198b7580d2a3af3c53f4e8a6e359d919a",
+      "trajectory_sha256": "53ee1bb654d4364504c45891dc7abd7cc3e1d736531f594ba8378643f59a916c",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-AlarmClock-None-DeskLamp-308/trial_T20190908_222951_616606",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-AlarmClock-None-DeskLamp-308/trial_T20190908_222951_616606/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "acd1abe32e91175c96f244bb0e7d9430735a8b530c96882b7834ed882d16f8d4",
+      "trajectory_sha256": "3255aede8aaed2f7c2b83f41fb35ceeec0233c1d84997485c0a95215179c18a5",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Book-None-DeskLamp-308/trial_T20190908_020048_814402",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Book-None-DeskLamp-308/trial_T20190908_020048_814402/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "9b1cd0ebcfe117a7cf293bdaf30680a2cfe1a45f8de1c7871b7d573c9067d8c7",
+      "trajectory_sha256": "1978424c6435687bc54e67e9cb25606cdddfd391d9f82ee0e237f0b20cae3e1b",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Pencil-None-DeskLamp-308/trial_T20190908_220545_153480",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Pencil-None-DeskLamp-308/trial_T20190908_220545_153480/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "efb195607182cd30a5dde1c9e82229fdde1ada22a00ce1eae9d4328da27d8295",
+      "trajectory_sha256": "0dbd3b9670d1ba9e5ce07a0916dba9a86c3db2d72fe8f64c2ab7322ce42ffb75",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Bowl-None-DeskLamp-308/trial_T20190907_133919_856963",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Bowl-None-DeskLamp-308/trial_T20190907_133919_856963/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "907379027da22980557b1197ec84c44d89fbcf906bc7809004a4533e8ee4c109",
+      "trajectory_sha256": "bdb34af466f46bf392e66ac002a05e4744164771a728c1f77888f15cf160602a",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-CD-None-DeskLamp-308/trial_T20190908_142046_281296",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-CD-None-DeskLamp-308/trial_T20190908_142046_281296/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "f3236cb3d2d668d8aad8e4674f97458eaabd8bc1e4271c755e54cd47d60164de",
+      "trajectory_sha256": "fe2ac015c49b043714ae35bd03b71764588b58c1b986c03e5b53c13c99de5577",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Book-None-DeskLamp-308/trial_T20190908_144951_587345",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Book-None-DeskLamp-308/trial_T20190908_144951_587345/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "3d2dc40d07c73dfa6d3660048d3db5bdd66c9b63cc4105e88e16eb5d03f4a10c",
+      "trajectory_sha256": "d944cf9294a357c781653e4e047d18d2723193c4e9bd76b6766444a6b063cfec",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-AlarmClock-None-DeskLamp-308/trial_T20190908_222917_366542",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-AlarmClock-None-DeskLamp-308/trial_T20190908_222917_366542/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "debf644284b20d488820b0b59c44d24c42d208cd99b2b25c01105e6bf6668859",
+      "trajectory_sha256": "7f00a1c38f53d4a0768f2034ad576e92c6f4369fa1aada579da2fc4d1814c4ac",
+      "source_split": "valid_unseen"
+    },
+    {
+      "episode_id": "valid_unseen/look_at_obj_in_light-Bowl-None-DeskLamp-308/trial_T20190907_133953_562557",
+      "game": "json_2.1.1/valid_unseen/look_at_obj_in_light-Bowl-None-DeskLamp-308/trial_T20190907_133953_562557/game.tw-pddl",
+      "task_type": "look_at_obj_in_light",
+      "sha256": "8e99f9c263489febcc14f0559e8ff47d5f32977be497410a264fc8fb089f3b1b",
+      "trajectory_sha256": "2f4df6884dad588540e7e60e597fbadb6fc4ac7b56184c7b7ac2ecfd061a5da2",
+      "source_split": "valid_unseen"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+method: icl
+output_format: react
+history_format: react
+oracle_warm_start_episodes: 2
+oracle_reasoning_path: configs/oracle/pick2.seen-unseen.seed42.first2.reasoning.json
+action_mode: admissible
+window_episodes: 3
+max_steps: 50
+output_dir: runs/pick2-icl2-react-oracle-warm2-seed42
+checkpoint_interval: 10
+memory_scope: stream
+stream:
+  order: task_blocked
+  seed: 42
+  data_dir: ~/.cache/alfworld
+  split: valid_seen_unseen
+  manifest: configs/manifests/pick2.seen-unseen.seed42.json
+model:
+  path: /data/jiawei/models/Qwen3.5-9B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024
