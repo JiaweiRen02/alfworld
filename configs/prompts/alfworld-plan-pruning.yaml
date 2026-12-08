@@ -8,7 +8,7 @@ user_prompt: |-
 
   Trace the state after each retained action. Preserve the moves needed to reach an object or device, the actions needed to open a container, and the steps needed to pick up, process, and deliver each object. Knowing where an object was found lets you skip the search; you must still reach it before interacting with it.
 
-  Return only a JSON array of the original step numbers to keep, in increasing order. Choose only numbers shown in the record. Gaps in the numbering are expected.
+  Return only a JSON array of the step numbers to keep from the displayed record, in increasing order. The record starts at step 1.
 
   Examples
 
@@ -31,47 +31,47 @@ user_prompt: |-
   Feedback: You arrive at cabinet 1. The cabinet 1 is closed.
   5. open cabinet 1
   Feedback: You open the cabinet 1. The cabinet 1 is open. In it, you see a dishsponge 1.
-  7. open cabinet 2
+  6. open cabinet 2
   Feedback: You open the cabinet 2. The cabinet 2 is open. In it, you see nothing.
-  8. go to cabinet 3
+  7. go to cabinet 3
   Feedback: You arrive at cabinet 3. The cabinet 3 is closed.
-  9. open cabinet 3
+  8. open cabinet 3
   Feedback: You open the cabinet 3. The cabinet 3 is open. In it, you see a cloth 1.
-  10. go to cabinet 4
+  9. go to cabinet 4
   Feedback: You arrive at cabinet 4. The cabinet 4 is closed.
-  11. open cabinet 4
+  10. open cabinet 4
   Feedback: You open the cabinet 4. The cabinet 4 is open. In it, you see nothing.
-  12. go to cabinet 5
+  11. go to cabinet 5
   Feedback: You arrive at cabinet 5. The cabinet 5 is closed.
-  13. open cabinet 5
+  12. open cabinet 5
   Feedback: You open the cabinet 5. The cabinet 5 is open. In it, you see nothing.
-  14. go to cabinet 6
+  13. go to cabinet 6
   Feedback: You arrive at cabinet 6. The cabinet 6 is closed.
-  15. open cabinet 6
+  14. open cabinet 6
   Feedback: You open the cabinet 6. The cabinet 6 is open. In it, you see a spraybottle 2.
-  16. go to cabinet 7
+  15. go to cabinet 7
   Feedback: You arrive at cabinet 7. The cabinet 7 is closed.
-  17. open cabinet 7
+  16. open cabinet 7
   Feedback: You open the cabinet 7. The cabinet 7 is open. In it, you see a candle 3, and a spraybottle 1.
-  18. go to cabinet 8
+  17. go to cabinet 8
   Feedback: You arrive at cabinet 8. The cabinet 8 is closed.
-  19. open cabinet 8
+  18. open cabinet 8
   Feedback: You open the cabinet 8. The cabinet 8 is open. In it, you see nothing.
-  20. go to cabinet 9
+  19. go to cabinet 9
   Feedback: You arrive at cabinet 9. The cabinet 9 is closed.
-  21. open cabinet 9
+  20. open cabinet 9
   Feedback: You open the cabinet 9. The cabinet 9 is open. In it, you see nothing.
-  22. go to countertop 1
+  21. go to countertop 1
   Feedback: You arrive at countertop 1. On the countertop 1, you see a candle 2, a sink 1, and a soapbottle 1.
-  23. take soapbottle 1 from countertop 1
+  22. take soapbottle 1 from countertop 1
   Feedback: You pick up the soapbottle 1 from the countertop 1.
-  24. go to cabinet 1
+  23. go to cabinet 1
   Feedback: You arrive at cabinet 1. The cabinet 1 is open. In it, you see a dishsponge 1.
-  25. move soapbottle 1 to cabinet 1
+  24. move soapbottle 1 to cabinet 1
   Feedback: You move the soapbottle 1 to the cabinet 1.
 
   Extracted plan
-  [4, 5, 22, 23, 24, 25]
+  [4, 5, 21, 22, 23, 24]
 
   Example 2
   ALFWorld record
@@ -125,33 +125,33 @@ user_prompt: |-
   Feedback: You arrive at countertop 1. On the countertop 1, you see a cup 2.
   5. go to diningtable 1
   Feedback: You arrive at diningtable 1. On the diningtable 1, you see a apple 1, a bowl 3, a bread 2, a butterknife 1, a cup 3, a dishsponge 3, a dishsponge 2, a fork 3, a fork 2, a houseplant 1, a kettle 3, a knife 2, a lettuce 2, a peppershaker 2, a spatula 2, and a spoon 1.
-  7. inventory
+  6. inventory
   Feedback: You are carrying: a knife 1.
-  8. move knife 1 to diningtable 1
+  7. move knife 1 to diningtable 1
   Feedback: You move the knife 1 to the diningtable 1.
-  9. take knife 2 from diningtable 1
+  8. take knife 2 from diningtable 1
   Feedback: You pick up the knife 2 from the diningtable 1.
-  10. go to drawer 1
+  9. go to drawer 1
   Feedback: You arrive at drawer 1. The drawer 1 is closed.
-  11. open drawer 1
+  10. open drawer 1
   Feedback: You open the drawer 1. The drawer 1 is open. In it, you see nothing.
-  12. move knife 2 to drawer 1
+  11. move knife 2 to drawer 1
   Feedback: You move the knife 2 to the drawer 1.
-  13. inventory
+  12. inventory
   Feedback: You are not carrying anything.
-  14. examine drawer 1
+  13. examine drawer 1
   Feedback: The drawer 1 is open. In it, you see a knife 2.
-  15. go to diningtable 1
+  14. go to diningtable 1
   Feedback: You arrive at diningtable 1. On the diningtable 1, you see a apple 1, a bowl 3, a bread 2, a butterknife 1, a cup 3, a dishsponge 3, a dishsponge 2, a fork 3, a fork 2, a houseplant 1, a kettle 3, a knife 1, a lettuce 2, a peppershaker 2, a spatula 2, and a spoon 1.
-  16. take knife 1 from diningtable 1
+  15. take knife 1 from diningtable 1
   Feedback: You pick up the knife 1 from the diningtable 1.
-  17. go to drawer 1
+  16. go to drawer 1
   Feedback: You arrive at drawer 1. The drawer 1 is open. In it, you see a knife 2.
-  18. move knife 1 to drawer 1
+  17. move knife 1 to drawer 1
   Feedback: You move the knife 1 to the drawer 1.
 
   Extracted plan
-  [1, 9, 10, 11, 12, 15, 16, 17, 18]
+  [1, 8, 9, 10, 11, 14, 15, 16, 17]
 
   Now you need to extract a plan from the following ALFWorld record.
 
