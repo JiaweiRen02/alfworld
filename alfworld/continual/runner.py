@@ -219,7 +219,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             saved_config.setdefault("buckets", asdict(BucketConfig()))
             saved_config["buckets"].setdefault("max_retries_per_task", None)
             saved_config["buckets"].setdefault("success_sampling", "random")
-            for key in ("dmpo", "dmpo_beta", "dmpo_gamma"):
+            for key in ("dmpo", "dmpo_beta", "dmpo_gamma", "teacher_privilege"):
                 saved_config["buckets"].setdefault(key, getattr(BucketConfig(), key))
             saved_config.setdefault("projected_kl", asdict(ProjectedKLConfig()))
             saved_config.setdefault("ascent", asdict(AscentConfig()))

@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--stream-order", choices=["shuffled", "task_blocked"])
     parser.add_argument("--split", choices=STREAM_SPLITS)
     parser.add_argument("--action-mode", choices=["free", "admissible"])
+    parser.add_argument("--teacher-privilege", choices=["success_record", "filtered_plan", "reflected_plan"])
     parser.add_argument("--dmpo", action=argparse.BooleanOptionalAction, default=None,
                         help="Apply one full-bucket DMPO step after a retry batch recovers a task")
     parser.add_argument("--output-dir")
@@ -53,6 +54,8 @@ def main():
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     config = load_config(args.config)
+    if args.teacher_privilege is not None:
+        config.buckets.teacher_privilege = args.teacher_privilege
     if args.dmpo is not None:
         config.buckets.dmpo = args.dmpo
     if args.replay_buffer_size is not None:

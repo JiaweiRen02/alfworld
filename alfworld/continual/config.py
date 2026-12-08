@@ -65,6 +65,7 @@ class AscentConfig:
 
 @dataclass
 class BucketConfig:
+    teacher_privilege: str = "success_record"
     success_sampling: str = "random"  # random | relevant
     train_batch_size: int = 3
     retry_batch_size: int = 3
@@ -270,6 +271,10 @@ class Config:
             value = getattr(self.buckets, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"buckets.{name} must be a positive integer")
+        if self.buckets.teacher_privilege not in ("success_record", "filtered_plan", "reflected_plan"):
+            raise ValueError("Unknown buckets.teacher_privilege")
+        if self.buckets.teacher_privilege != "success_record" and self.method != "ascent-buckets":
+            raise ValueError("Plan privilege requires ascent-buckets")
         if self.buckets.success_sampling not in ("random", "relevant"):
             raise ValueError("buckets.success_sampling must be random or relevant")
         if not isinstance(self.buckets.dmpo, bool):

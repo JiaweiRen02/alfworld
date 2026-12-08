@@ -218,6 +218,15 @@ class HFBackend:
         return Generation(self.tokenizer.decode(decode_ids, skip_special_tokens=False), text, ids,
                           output_ids, time.perf_counter() - start, truncated, truncation, input_messages)
 
+    def generate_base_plan(self, messages):
+        training = self.model.training
+        try:
+            self.model.eval()
+            with self.model.disable_adapter():
+                return self.generate(messages, max_new_tokens=512)
+        finally:
+            self.model.train(training)
+
     def projected_kl_step(self, record):
         return self.negative_ul_step(record)
 
@@ -287,8 +296,9 @@ class HFBackend:
         return train_preferences(self.trainer, pairs, self.config.buckets.dmpo_beta,
                                  self.config.buckets.dmpo_gamma)
 
-    def distill_batch(self, episodes):
-        records = [success_record(e)[0] for e in episodes]
+    def distill_batch(self, episodes, records=None):
+        if records is None:
+            records = [success_record(e)[0] for e in episodes]
         ids = [self.tokenizer.encode(record, add_special_tokens=False) for record in records]
         architecture = getattr(self.model.config, "text_config", self.model.config)
         result = self.trainer.train_batch(episodes, ids, architecture.max_position_embeddings)
@@ -392,6 +402,9 @@ class MockBackend:
         text = f"Reasoning: This is a control-flow smoke test; inspect the environment.\nAction: {action}"
         return Generation(text, prompt, list(prompt.encode()), list(text.encode()), 0.0)
 
+    def generate_base_plan(self, messages):
+        return self.generate(messages, max_new_tokens=512)
+
     def projected_kl_step(self, record):
         return self.negative_ul_step(record)
 
@@ -447,8 +460,9 @@ class MockBackend:
         return {"mock": True, "optimizer_steps": 0, "simulated_optimizer_steps": 1,
                 "loss": None, "seconds": 0.0}
 
-    def distill_batch(self, episodes):
-        records = [success_record(e)[0] for e in episodes]
+    def distill_batch(self, episodes, records=None):
+        if records is None:
+            records = [success_record(e)[0] for e in episodes]
         skipped = not any(s["output_token_ids"] for e in episodes for s in e.steps)
         if not skipped:
             self.updates += 1

@@ -827,6 +827,19 @@ tiers. Failure sampling remains random with the configured retry cap. The defaul
 `random` preserves existing runs. A fresh heat200 configuration is provided at
 `configs/continual-heat-place-200-ascent-buckets-relevant-retry5.yaml`.
 
+Set `buckets.teacher_privilege` in YAML or pass `--teacher-privilege` on the CLI.
+The default `success_record` uses the original valid responses, including valid
+commands that returned “Nothing happens.” The `filtered_plan` mode supplies only
+the valid executed actions after removing those no-effect steps. In
+`reflected_plan` mode the run's base model, with LoRA disabled, selects numbered
+steps from that filtered trace. A shorter selection must win on its final action
+in a fresh replay of the same game and seed. Otherwise the filtered plan is used.
+Each selected trajectory stores its final privilege in the success bucket on
+first use, including fallback decisions. Checkpoints preserve the cache.
+In each attempt's `update.json`, `teacher_plans` follows `sampled_positions` order.
+Count entries with `cache_hit: false` for one-time planning cost and acceptance
+statistics. The `seconds` field measures original plan preparation including replay.
+
 The policy is recorded as `family_five_tier_v2` in run metadata and update logs.
 Old six-tier relevant runs cannot resume under this policy; start a fresh run.
 Random-sampling runs are unaffected.

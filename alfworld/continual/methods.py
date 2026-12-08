@@ -135,12 +135,24 @@ class Method:
             from .types import Episode
             sampled, sampling_info = self.sample_successes(episode)
             before = self.version
-            result = (self.backend.distill_batch(
-                [Episode(**self.success_bucket[k]["episode"]) for k in sampled]) if sampled else
+            entries = [self.success_bucket[k] for k in sampled]
+            episodes = [Episode(**entry["episode"]) for entry in entries]
+            plans = []
+            if self.config.buckets.teacher_privilege != "success_record":
+                from .plan_pruning import build_teacher_plan
+                for entry, source in zip(entries, episodes):
+                    cached = "teacher_plan" in entry
+                    if not cached:
+                        entry["teacher_plan"] = build_teacher_plan(self.config, self.backend, source, entry)
+                    plans.append({**entry["teacher_plan"], "cache_hit": cached})
+            kwargs = {"records": [plan["prefix"] for plan in plans]} if plans else {}
+            result = (self.backend.distill_batch(episodes, **kwargs) if sampled else
                 {"skipped": True, "skip_reason": "empty_success_bucket",
                  "optimizer_steps": 0, "seconds": 0.0, "loss": None})
             if not result.get("skipped", False):
                 self.version += 1
+            if plans:
+                result["teacher_plans"] = plans
             result.update(kind="ascent-buckets", sampled_positions=sampled,
                           success_sampling=self.config.buckets.success_sampling, **sampling_info,
                           version_before=before, version_after=self.version)
