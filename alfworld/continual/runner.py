@@ -1,4 +1,5 @@
 """Sequential evaluate-then-update protocol with transactional episode commits."""
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 import copy
 import importlib.metadata
@@ -91,7 +92,8 @@ def metadata(split="valid_seen", method=None):
             "action_negative_feedback": "admissible_changed_observation_v2"}
 
 
-def run_episode(config, entry, position, method, log, env_factory=TextEnvironment):
+def episode_turns(config, entry, position, method, log, env_factory):
+    """Yield each policy request; the caller may batch independent environments."""
     episode = Episode(entry["episode_id"], entry["task_type"], position)
     env = env_factory(data_root(config.stream) / entry["game"], config.max_steps, config.stream.seed + position)
     score = 0.0
@@ -110,7 +112,7 @@ def run_episode(config, entry, position, method, log, env_factory=TextEnvironmen
             # Retain the attempted input even if inference raises before producing a step.
             write_json(log.path / "last_request.json", {"step": step, "messages": messages,
                                                        "model_version": method.version})
-            generated = method.backend.generate(messages)
+            generated = yield messages
             parser = parse_action_only if config.output_format == "action_only" else parse_react
             parsed = parser(generated.text, generated.truncated)
             prior_observation = observation
@@ -190,6 +192,65 @@ def run_episode(config, entry, position, method, log, env_factory=TextEnvironmen
         env.close()
 
 
+def drive_episodes(rollouts, generate):
+    """Advance ready environments in lockstep, dropping finished rows immediately."""
+    active = {i: next(rollout) for i, rollout in enumerate(rollouts)}
+    results = [None] * len(rollouts)
+    while active:
+        indices = list(active)
+        outputs = generate(list(active.values()))
+        for index, output in zip(indices, outputs, strict=True):
+            try:
+                active[index] = rollouts[index].send(output)
+            except StopIteration as finished:
+                results[index] = finished.value
+                del active[index]
+    return results
+
+
+def run_episode(config, entry, position, method, log, env_factory=TextEnvironment):
+    with closing(episode_turns(config, entry, position, method, log, env_factory)) as rollout:
+        return drive_episodes([rollout], lambda requests: [method.backend.generate(requests[0])])[0]
+
+
+def run_retests(config, index, method, log, root, env_factory):
+    positions = method.sample_failures()
+    rollouts, logs = [], []
+    with ExitStack() as stack:
+        try:
+            for pos in positions:
+                source = method.failure_bucket[pos]
+                retry_log = AttemptLog(log.path / "retests", pos)
+                stack.callback(retry_log.close)
+                logs.append(retry_log)
+                retry_log.append({"event": "retest", "trigger_position": index,
+                                  "original_position": pos, "retry_count": source["retry_count"] + 1,
+                                  "model_version": method.version, "seed": source["seed"]})
+                rollout = episode_turns(config, source["entry"], pos, method, retry_log, env_factory)
+                rollouts.append(stack.enter_context(closing(rollout)))
+            generate_batch = getattr(method.backend, "generate_batch", None)
+            if generate_batch is None:
+                def generate_batch(requests):
+                    return [method.backend.generate(messages) for messages in requests]
+            episodes = drive_episodes(rollouts, generate_batch)
+        except BaseException as exc:
+            for retry_log in logs:
+                write_json(retry_log.path / "error.json", {"type": type(exc).__name__,
+                           "message": str(exc), "committed": False})
+            raise
+        summaries = []
+        for pos, episode, retry_log in zip(positions, episodes, logs):
+            source = method.failure_bucket[pos]
+            path = str(retry_log.path.relative_to(root))
+            summaries.append({"trigger_position": index, "position": pos, "episode_id": episode.episode_id,
+                              "task_type": episode.task_type, "retry_count": source["retry_count"] + 1,
+                              "model_version": method.version, "attempt_dir": path, **episode.outcome,
+                              "input_tokens": sum(s["input_tokens"] for s in episode.steps),
+                              "output_tokens": sum(s["output_tokens"] for s in episode.steps)})
+            method.retain_bucket_episode(episode, source["entry"], path, retry=True)
+        return summaries
+
+
 def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvironment):
     config.validate()
     root = Path(config.output_dir).resolve()
@@ -230,6 +291,9 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                     and "replay_batch_size" not in saved_config["ascent"]):
                 raise ValueError("ASCENT replay objective changed; start a new run")
             saved_config["ascent"].setdefault("replay_batch_size", 4)
+            # Microbatch placement is recorded per invocation; checkpoints contain full optimizer steps.
+            for key in ("turn_batch_size", "turn_batch_tokens"):
+                saved_config["ascent"][key] = getattr(config.ascent, key)
             saved_config.setdefault("sft", asdict(SFTConfig()))
             saved_config["sft"].setdefault("updates_per_batch", 1)
             saved_config["training"].setdefault("negative_ul_steps", 1)
@@ -358,32 +422,11 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                 if update is not None:
                     write_json(log.path / "update.json", update)
                 retries = []
+                retry_wall_seconds = 0.0
                 if config.method == "ascent-buckets" and not update.get("skipped", False):
-                    for original_position in method.sample_failures():
-                        source = method.failure_bucket[original_position]
-                        retry_log = AttemptLog(log.path / "retests", original_position)
-                        try:
-                            retry_log.append({"event": "retest", "trigger_position": index,
-                                              "original_position": original_position,
-                                              "retry_count": source["retry_count"] + 1,
-                                              "model_version": method.version, "seed": source["seed"]})
-                            retried = run_episode(config, source["entry"], original_position,
-                                                  method, retry_log, env_factory)
-                            retry_summary = {"trigger_position": index, "position": original_position,
-                                "episode_id": retried.episode_id, "task_type": retried.task_type,
-                                "retry_count": source["retry_count"] + 1, "model_version": method.version,
-                                "attempt_dir": str(retry_log.path.relative_to(root)), **retried.outcome,
-                                "input_tokens": sum(s["input_tokens"] for s in retried.steps),
-                                "output_tokens": sum(s["output_tokens"] for s in retried.steps)}
-                            retries.append(retry_summary)
-                            method.retain_bucket_episode(retried, source["entry"],
-                                                         retry_summary["attempt_dir"], retry=True)
-                        except BaseException as exc:
-                            write_json(retry_log.path / "error.json",
-                                       {"type": type(exc).__name__, "message": str(exc), "committed": False})
-                            raise
-                        finally:
-                            retry_log.close()
+                    retry_start = time.perf_counter()
+                    retries = run_retests(config, index, method, log, root, env_factory)
+                    retry_wall_seconds = time.perf_counter() - retry_start
 
                 dmpo = None
                 if config.buckets.dmpo and any(r["success"] for r in retries):
@@ -424,7 +467,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                     if episode.outcome["success"]:
                         solved_positions.add(index)
                     solved_positions.update(r["position"] for r in retries if r["success"])
-                    summary.update(retests=retries, success_bucket_size=len(method.success_bucket),
+                    summary.update(retests=retries, retest_wall_seconds=retry_wall_seconds,
+                                   success_bucket_size=len(method.success_bucket),
                                    failure_bucket_size=len(method.failure_bucket),
                                    recovered_tasks=sum(r["success"] for r in retries),
                                    sampled_training_positions=update["sampled_positions"],

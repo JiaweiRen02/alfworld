@@ -77,6 +77,8 @@ def summarize(root, rolling_window=20):
             result[label + "_cost"] = {key: sum(r.get(key, 0) for r in values)
                                       for key in ("environment_calls", "input_tokens",
                                                   "output_tokens", "interaction_seconds")}
+        result["retest_cost"]["wall_seconds"] = sum(
+            row.get("retest_wall_seconds", sum(r["interaction_seconds"] for r in row.get("retests", []))) for row in rows)
         result["training_seconds"] = sum(r["training_seconds"] for r in rows)
     write_json(root / "summary.json", result)
     return result

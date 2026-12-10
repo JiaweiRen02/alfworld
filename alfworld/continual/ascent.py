@@ -132,6 +132,38 @@ class AscentTrainer(NTPTrainer):
         head_device = self.model.get_base_model().get_output_embeddings().weight.device
         return hidden[:, -response_length:, :].to(head_device)
 
+    def turn_batches(self, lengths):
+        """Group similar lengths while bounding padded decoder activations."""
+        if self.config.turn_batch_size == 1:
+            yield from ([i] for i in range(len(lengths)))
+            return
+        batch = []
+        for index in sorted(range(len(lengths)), key=lengths.__getitem__):
+            if batch and (len(batch) >= self.config.turn_batch_size or
+                          (len(batch) + 1) * lengths[index] > self.config.turn_batch_tokens):
+                yield batch
+                batch = []
+            batch.append(index)
+        if batch:
+            yield batch
+
+    def response_batch(self, prefixes, lengths):
+        """Right pad causal inputs; take each row's original response positions."""
+        import torch
+        if len(prefixes) == 1:
+            return [self._response_hidden(prefixes[0], lengths[0])[0]]
+        width = max(map(len, prefixes))
+        device = next(self.model.parameters()).device
+        ids = torch.tensor([row + [0] * (width - len(row)) for row in prefixes], device=device)
+        # Real tokens precede padding. Causality prevents the padding from
+        # influencing any selected state (including in the recurrent layers).
+        decoder = self.model.get_base_model().model
+        hidden = decoder(input_ids=ids, attention_mask=torch.ones_like(ids),
+                         use_cache=False, return_dict=True).last_hidden_state
+        head_device = self.model.get_base_model().get_output_embeddings().weight.device
+        return [hidden[i, len(row) - length:len(row)].to(head_device)
+                for i, (row, length) in enumerate(zip(prefixes, lengths))]
+
     def _block_loss(self, student_hidden, teacher_hidden):
         head = self.model.get_base_model().get_output_embeddings()
         import torch
@@ -139,6 +171,31 @@ class AscentTrainer(NTPTrainer):
             teacher_logits = head(teacher_hidden)
         kl_sum = reverse_kl_sum if self.config.kl_direction == "reverse" else forward_kl_sum
         return kl_sum(head(student_hidden), teacher_logits)
+
+    def _distill_microbatch(self, turns, weights):
+        import torch
+        from torch.utils.checkpoint import checkpoint
+
+        lengths = [length for _, _, length, _ in turns]
+        self.model.eval()
+        with self.model.disable_adapter(), torch.no_grad():
+            teachers = self.response_batch([z + ids for _, ids, _, z in turns], lengths)
+        # Backward and checkpoint recomputation must use the active student adapter.
+        self.model.train()
+        students = self.response_batch([ids for _, ids, _, _ in turns], lengths)
+        kls = []
+        for student, teacher, length in zip(students, teachers, lengths):
+            chunk = self.config.logits_chunk_tokens
+            blocks = (checkpoint(self._block_loss, sb, tb, use_reentrant=False)
+                      for sb, tb in zip(student.split(chunk), teacher.split(chunk)))
+            kls.append(sum(blocks) / length)
+        loss = sum(kl * weight for kl, weight in zip(kls, weights))
+        if not torch.isfinite(loss):
+            raise RuntimeError("Non-finite distillation KL; episode update not committed")
+        loss.backward()
+        values = torch.stack(kls).detach().tolist()
+        return [{"turn": turn, "target_tokens": length, "kl": kl, "loss_weight": weight}
+                for (turn, _, length, _), kl, weight in zip(turns, values, weights)]
 
     def train(self, steps, privileged_ids, context_limit, *, episode_id=None):
         """Sample once per update call; give each sampled episode equal weight.
@@ -170,18 +227,17 @@ class AscentTrainer(NTPTrainer):
             steps.extend(turns)
             records.extend([ids] * len(turns))
             weights.extend([1 / count / len(turns)] * len(turns) if turns else [])
-        result = self.train_turns(steps, records, context_limit, turn_weights=weights)
+        result = self.train_turns(steps, records, context_limit, turn_weights=weights, batch_turns=True)
         result["loss_reduction"] = "mean_of_episode_turn_token_means"
         return result
 
-    def train_turns(self, steps, privileged_ids_by_turn, context_limit, *, turn_weights=None):
+    def train_turns(self, steps, privileged_ids_by_turn, context_limit, *, turn_weights=None, batch_turns=False):
         """Shared Eq. 8 optimizer with an explicit privileged prefix for each turn.
 
         TT-OPSD supplies different turn-local records. Keep episode-level gradient
         accumulation here: calling train separately per turn changes the algorithm.
         """
         import torch
-        from torch.utils.checkpoint import checkpoint
         start = time.perf_counter()
         turns = []
         if len(steps) != len(privileged_ids_by_turn):
@@ -213,33 +269,17 @@ class AscentTrainer(NTPTrainer):
             raise ValueError("Loss weights must be positive, finite and sum to one")
         self.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         self.model.config.use_cache = False
+        batches = (list(self.turn_batches([len(ids) + len(z) for _, ids, _, z in turns]))
+                   if batch_turns else [[i] for i in range(len(turns))])
         records = []
         try:
             for _ in range(self.config.optimizer_steps):
                 self.optimizer.zero_grad(set_to_none=True)
-                losses = []
-                for (turn, ids, length, privileged_ids), weight in zip(turns, weights):
-                    self.model.eval()
-                    # Exit this context before the student's forward AND backward:
-                    # checkpoint recomputation must see the trainable adapter.
-                    with self.model.disable_adapter(), torch.no_grad():
-                        teacher_hidden = self._response_hidden(privileged_ids + ids, length).detach().clone()
-                    self.model.train()
-                    student_hidden = self._response_hidden(ids, length)
-                    loss = student_hidden.new_zeros((), dtype=torch.float32)
-                    for offset in range(0, length, self.config.logits_chunk_tokens):
-                        end = offset + self.config.logits_chunk_tokens
-                        loss = loss + checkpoint(
-                            self._block_loss, student_hidden[:, offset:end], teacher_hidden[:, offset:end],
-                            use_reentrant=False,
-                        )
-                    loss = loss / length * weight
-                    if not torch.isfinite(loss):
-                        raise RuntimeError("Non-finite distillation KL; episode update not committed")
-                    loss.backward()
-                    losses.append({"turn": turn, "target_tokens": length,
-                                   "kl": loss.item() / weight, "loss_weight": weight})
-                    del loss, student_hidden, teacher_hidden
+                losses = [None] * len(turns)
+                for indices in batches:
+                    rows = self._distill_microbatch([turns[i] for i in indices], [weights[i] for i in indices])
+                    for i, row in zip(indices, rows):
+                        losses[i] = row
                 norm = torch.nn.utils.clip_grad_norm_(self.parameters, self.config.max_grad_norm,
                                                       error_if_nonfinite=True)
                 self.optimizer.step()
@@ -251,7 +291,8 @@ class AscentTrainer(NTPTrainer):
             self.model.gradient_checkpointing_disable()
             self.model.config.use_cache = True
             self.model.eval()
-        return {"skipped": False, "kl_direction": self.config.kl_direction,
+        return {"skipped": False, "turn_batch_sizes": [len(batch) for batch in batches],
+                "kl_direction": self.config.kl_direction,
                 "optimizer_steps": len(records), "total_optimizer_steps": self.steps,
                 "target_tokens": sum(length for _, _, length, _ in turns), "training_turns": len(turns),
                 "updates": records, "loss": sum(r["loss"] for r in records) / len(records),

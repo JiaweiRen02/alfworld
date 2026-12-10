@@ -17,10 +17,15 @@ def turn_weight(t, length, gamma):
 
 
 def response_logp(trainer, step):
+    """Score a single turn under its recorded rollout prefix."""
     prompt, response = step["input_token_ids"], step["output_token_ids"]
     if not prompt:
         raise ValueError("DMPO requires the recorded rollout prefix")
     hidden = trainer._response_hidden(prompt + response[:-1], len(response))[0]
+    return _sum_logp(trainer, hidden, response)
+
+
+def _sum_logp(trainer, hidden, response):
     targets = torch.tensor(response, device=hidden.device)
     head = trainer.model.get_base_model().get_output_embeddings()
 
@@ -36,7 +41,7 @@ def response_logp(trainer, step):
 
 
 def train_preferences(trainer, pairs, beta, gamma):
-    """Accumulate the exact full-bucket gradient with at most one turn's graph."""
+    """Accumulate the exact full-bucket gradient using length-bucketed decoder microbatches."""
     from transformers.modeling_layers import GradientCheckpointingLayer
 
     if not pairs:
@@ -56,15 +61,28 @@ def train_preferences(trainer, pairs, beta, gamma):
         # log-ratio is zero. The loss is log(2) and its margin derivative is
         # -1/2. Only the active policy contributes a gradient (Eq. 17).
         slope = -0.5 / len(pairs)
+        turns = []
         for chosen, rejected in pairs:
             for steps, sign in ((chosen, 1), (rejected, -1)):
                 for t, step in enumerate(steps):
                     weight = sign * beta * turn_weight(t, len(steps), gamma)
-                    if weight and step["output_token_ids"]:
-                        logp = response_logp(trainer, step)
-                        if not torch.isfinite(logp):
-                            raise RuntimeError("Non-finite DMPO response log probability")
-                        (logp * (slope * weight)).backward()
+                    response = step["output_token_ids"]
+                    if weight and response:
+                        prompt = step["input_token_ids"]
+                        if not prompt:
+                            raise ValueError("DMPO requires the recorded rollout prefix")
+                        turns.append((prompt, response, slope * weight))
+        batch_sizes = []
+        for indices in trainer.turn_batches([len(p) + len(r) - 1 for p, r, _ in turns]):
+            batch = [turns[i] for i in indices]
+            hidden = trainer.response_batch([p + r[:-1] for p, r, _ in batch], [len(r) for _, r, _ in batch])
+            loss = sum(_sum_logp(trainer, row, response) * weight
+                       for row, (_, response, weight) in zip(hidden, batch))
+            if not torch.isfinite(loss):
+                raise RuntimeError("Non-finite DMPO response log probability")
+            loss.backward()
+            batch_sizes.append(len(batch))
+            del hidden, loss
         norm = torch.nn.utils.clip_grad_norm_(trainer.parameters, trainer.config.max_grad_norm,
                                               error_if_nonfinite=True)
         trainer.optimizer.step()
@@ -75,4 +93,4 @@ def train_preferences(trainer, pairs, beta, gamma):
         model.eval()
     return {"optimizer_steps": 1, "total_optimizer_steps": trainer.steps,
             "loss": math.log(2.0), "gradient_norm": norm.item(),
-            "beta": beta, "gamma": gamma, "seconds": time.perf_counter() - start}
+            "turn_batch_sizes": batch_sizes, "beta": beta, "gamma": gamma, "seconds": time.perf_counter() - start}

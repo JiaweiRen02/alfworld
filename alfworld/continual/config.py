@@ -51,6 +51,8 @@ class TrainingConfig:
 @dataclass
 class AscentConfig:
     kl_direction: str = "forward"  # forward: KL(teacher || student); reverse: KL(student || teacher)
+    turn_batch_size: int = 4  # decoder rows per bucket distillation / DMPO microbatch
+    turn_batch_tokens: int = 8192  # padded tokens; longer rows run alone without truncation
     replay_buffer_size: int = 1  # successful training episodes including current; 1 = baseline
     replay_batch_size: int = 4  # uniformly sample up to this many episodes per training call
     rank: int = 16
@@ -294,7 +296,8 @@ class Config:
             a = self.ascent
             if a.kl_direction not in ("forward", "reverse"):
                 raise ValueError("ascent.kl_direction must be forward or reverse")
-            for name in ("rank", "alpha", "optimizer_steps", "logits_chunk_tokens", "replay_buffer_size", "replay_batch_size"):
+            for name in ("rank", "alpha", "optimizer_steps", "logits_chunk_tokens", "replay_buffer_size", "replay_batch_size",
+                         "turn_batch_size", "turn_batch_tokens"):
                 value = getattr(a, name)
                 if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                     raise ValueError(f"ascent.{name} must be a positive integer")

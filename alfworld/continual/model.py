@@ -198,25 +198,52 @@ class HFBackend:
             messages, maximum, self.serialize, self.tokenizer, self.config.model.context_overflow)
 
     def generate(self, messages, *, max_new_tokens=None):
+        return self.generate_batch([messages], max_new_tokens=max_new_tokens)[0]
+
+    def generate_batch(self, conversations, *, max_new_tokens=None):
+        if not conversations:
+            return []
+        budget = self.config.model.max_new_tokens if max_new_tokens is None else max_new_tokens
+        prepared = [self.prepare_input(messages, max_new_tokens=budget) for messages in conversations]
+        return self._generate_prepared(prepared, budget)
+
+    def _generate_prepared(self, prepared, budget):
         import torch
-        max_new_tokens = self.config.model.max_new_tokens if max_new_tokens is None else max_new_tokens
-        input_messages, text, ids, truncation = self.prepare_input(messages, max_new_tokens=max_new_tokens)
+        try:
+            return self._generate_rows(prepared, budget)
+        except torch.OutOfMemoryError:
+            if len(prepared) == 1:
+                raise
+        # Leave the exception handler first so the failed generation's KV cache is released.
+        mid = len(prepared) // 2
+        return self._generate_prepared(prepared[:mid], budget) + self._generate_prepared(prepared[mid:], budget)
+
+    def _generate_rows(self, prepared, budget):
+        import torch
+        width = max(len(ids) for _, _, ids, _ in prepared)
         device = next(self.model.parameters()).device
-        inputs = torch.tensor([ids], device=device)
         eos = self.tokenizer.eos_token_id
+        pad = self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None else eos
+        inputs = torch.tensor([[pad] * (width - len(ids)) + ids for _, _, ids, _ in prepared], device=device)
+        mask = torch.tensor([[0] * (width - len(ids)) + [1] * len(ids) for _, _, ids, _ in prepared], device=device)
         start = time.perf_counter()
         with torch.inference_mode():
             output = self.model.generate(
-                input_ids=inputs, attention_mask=torch.ones_like(inputs),
-                max_new_tokens=max_new_tokens, do_sample=False,
-                use_cache=True, eos_token_id=eos, pad_token_id=self.tokenizer.pad_token_id or eos,
+                input_ids=inputs, attention_mask=mask, max_new_tokens=budget, do_sample=False,
+                use_cache=True, eos_token_id=eos, pad_token_id=pad,
             )
-        output_ids = output[0, len(ids):].tolist()
-        truncated = len(output_ids) >= max_new_tokens and output_ids[-1] != eos
-        # Strip only terminal EOS; preserve any generated control tokens in the raw record.
-        decode_ids = output_ids[:-1] if output_ids and output_ids[-1] == eos else output_ids
-        return Generation(self.tokenizer.decode(decode_ids, skip_special_tokens=False), text, ids,
-                          output_ids, time.perf_counter() - start, truncated, truncation, input_messages)
+        rows = output[:, width:].tolist()
+        seconds = time.perf_counter() - start
+        generations = []
+        for tokens, (messages, text, ids, truncation) in zip(rows, prepared):
+            # Finished rows are padded by generate until the last active row ends.
+            if eos in tokens:
+                tokens = tokens[:tokens.index(eos) + 1]
+            truncated = len(tokens) >= budget and tokens[-1] != eos
+            decoded = self.tokenizer.decode(tokens[:-1] if tokens[-1] == eos else tokens,
+                                            skip_special_tokens=False)
+            generations.append(Generation(decoded, text, ids, tokens, seconds, truncated, truncation, messages))
+        return generations
 
     def generate_base_plan(self, messages):
         training = self.model.training
@@ -401,6 +428,9 @@ class MockBackend:
                 action = candidates[0]
         text = f"Reasoning: This is a control-flow smoke test; inspect the environment.\nAction: {action}"
         return Generation(text, prompt, list(prompt.encode()), list(text.encode()), 0.0)
+
+    def generate_batch(self, conversations):
+        return [self.generate(messages) for messages in conversations]
 
     def generate_base_plan(self, messages):
         return self.generate(messages, max_new_tokens=512)
