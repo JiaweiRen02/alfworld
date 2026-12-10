@@ -1,20 +1,22 @@
 """Render a successful ALFWorld rollout for offline step selection."""
 from .negative_ul import is_no_effect
 
+FILTER_POLICY = "consecutive_action_v1"
+
 
 def filtered_indices(steps):
-    """Indices of the first effective, admissible action in each observed state."""
-    seen = set()
+    """Keep effective, admissible actions, collapsing adjacent identical commands."""
+    previous_action = None
     kept = []
     for i, step in enumerate(steps):
         action = step["executed_action"]
         if (step["format_error"] is not None or action is None or step.get("invalid_action")
                 or action not in step["admissible_commands"] or is_no_effect(step)):
+            previous_action = None
             continue
-        key = (step["observation"], action)
-        if key not in seen:
-            seen.add(key)
+        if action != previous_action:
             kept.append(i)
+        previous_action = action
     return kept
 
 
@@ -108,14 +110,13 @@ def build_teacher_plan(config, backend, episode, entry):
     prefix = (f"GOAL ACHIEVED: {episode_goal(episode)}\n"
               f"The task above was SOLVED by the following successful action sequence:\n{sequence}\n"
               "Condition on this successful outcome when choosing the next action.\n\n")
-    return {"prefix": prefix, "actions": plan, "candidate_indices": indices, "reason": reason,
+    return {"prefix": prefix, "filter_policy": FILTER_POLICY, "actions": plan, "candidate_indices": indices, "reason": reason,
             "source_indices": kept, "raw_steps": len(episode.steps), "filtered_steps": len(actions),
             "seconds": time.perf_counter() - started}
 
 
 def cached_teacher_plan(config, backend, episode, entry):
-    # Plans predating loop filtering lack a mapping back to original interactions.
-    cached = "source_indices" in entry.get("teacher_plan", {})
+    cached = entry.get("teacher_plan", {}).get("filter_policy") == FILTER_POLICY
     if not cached:
         entry["teacher_plan"] = build_teacher_plan(config, backend, episode, entry)
     return entry["teacher_plan"], cached

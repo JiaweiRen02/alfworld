@@ -832,8 +832,9 @@ tiers. Failure sampling remains random with the configured retry cap. The defaul
 Set `buckets.teacher_privilege` in YAML or pass `--teacher-privilege` on the CLI.
 The default `success_record` uses the original valid responses, including valid
 commands that returned “Nothing happens.” The `filtered_plan` mode supplies only
-valid executed actions with an effect. For each exact (pre-action observation, executed action)
-pair it keeps the first such interaction in the episode, even when repetitions are nonconsecutive. In
+valid executed actions with an effect. A consecutive run of identical valid, effective
+commands contributes its first action. An intervening different command or excluded
+step ends the run. Returning to a location after visiting another is preserved. In
 `reflected_plan` mode the run's base model, with LoRA disabled, selects numbered
 steps from that filtered trace. A shorter selection must win on its final action
 in a fresh replay of the same game and seed. Otherwise the filtered plan is used.

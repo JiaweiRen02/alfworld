@@ -18,6 +18,7 @@ from .cheatsheet import curator_messages
 from .logging import AttemptLog, commit_checkpoint, load_checkpoint, run_lock, write_json
 from .methods import Method
 from .model import make_backend
+from .plan_pruning import FILTER_POLICY
 from .prompting import initial_message, observation_message, parse_react, parse_action_only, terminal_message, system_message
 from .stream import data_root, prepare_manifest, validate_manifest
 from .types import Episode
@@ -83,6 +84,7 @@ def metadata(split="valid_seen", method=None):
         commit, dirty = None, None
     return {"git_commit": commit, "git_dirty": dirty, "packages": packages,
             "bucket_relevance_policy": RELEVANCE_POLICY,
+            "plan_filter_policy": FILTER_POLICY,
             "dmpo_reference_policy": DMPO_REFERENCE,
             "python": sys.version,
             "protocol": ("streaming_adaptation_with_failure_retests_v2" if method == "ascent-buckets"
@@ -313,6 +315,10 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             if saved_config != current_config:
                 raise ValueError("Resume configuration differs from the saved configuration")
             saved_metadata = json.loads((root / "metadata.json").read_text())
+            if (config.method == "ascent-buckets"
+                    and (config.buckets.teacher_privilege != "success_record" or config.buckets.dmpo)
+                    and saved_metadata.get("plan_filter_policy") != FILTER_POLICY):
+                raise ValueError("Plan filtering changed; start a new run from the base model")
             if config.buckets.dmpo and saved_metadata.get("dmpo_reference_policy") != DMPO_REFERENCE:
                 raise ValueError("DMPO reference policy changed; start a new run")
             if (config.method == "ascent-buckets" and config.buckets.success_sampling == "relevant"

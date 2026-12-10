@@ -56,20 +56,25 @@ class TeacherPlanTests(unittest.TestCase):
         method.retain_bucket_episode(e, {"game": "unused"}, "trace")
         self.assertEqual(method.observe_episode(e)["teacher_plans"][0]["actions"], ["inventory", "take mug 2"])
 
-    def test_keep_first_effective_observation_action_pair(self):
+    def test_only_collapse_adjacent_identical_effective_commands(self):
         base = episode().steps[0]
         steps = []
-        for obs, action, feedback in [("A", "look", "Nothing happens."), ("A", "look", "first"),
-                                      ("B", "look", "different room"), ("A", "inventory", "different action"),
-                                      ("A", "look", "loop"), ("A", "take", "bad"), ("A", "look", "malformed")]:
+        for obs, action, feedback in [("desk 1", "go to desk 2", "Nothing happens."),
+                                      ("desk 1", "go to desk 2", "first visit"),
+                                      ("desk 2", "go to desk 2", "repeat"),
+                                      ("desk 2", "go to desk 2", "repeat again"),
+                                      ("desk 2", "go to desk 1", "return to desk 1"),
+                                      ("desk 1", "go to desk 2", "second visit"),
+                                      ("desk 2", "take clock", "taken"),
+                                      ("desk 2", "invalid", "bad"), ("desk 2", "look", "malformed")]:
             steps.append({**base, "observation": obs, "action": action, "executed_action": action,
-                          "admissible_commands": ["look", "inventory"], "feedback": feedback})
+                          "admissible_commands": ["go to desk 1", "go to desk 2", "take clock"], "feedback": feedback})
         steps[-1].update(format_error="parse error", executed_action=None)
-        self.assertEqual(filtered_indices(steps), [1, 2, 3])
+        self.assertEqual(filtered_indices(steps), [1, 4, 5, 6])
         text, actions = format_pruning_record("task", steps)
-        self.assertEqual(actions, ["look", "look", "inventory"])
-        self.assertIn("2. look\nFeedback: different room", text)
-        self.assertNotIn("loop", text)
+        self.assertEqual(actions, ["go to desk 2", "go to desk 1", "go to desk 2", "take clock"])
+        self.assertIn("3. go to desk 2\nFeedback: second visit", text)
+        self.assertNotIn("repeat", text)
 
     def test_dmpo_compresses_only_chosen_and_reuses_final_teacher_selection(self):
         for mode, decision, kept in [("filtered_plan", "filtered", [0, 2, 4]),
