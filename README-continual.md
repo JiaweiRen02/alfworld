@@ -832,15 +832,17 @@ tiers. Failure sampling remains random with the configured retry cap. The defaul
 Set `buckets.teacher_privilege` in YAML or pass `--teacher-privilege` on the CLI.
 The default `success_record` uses the original valid responses, including valid
 commands that returned “Nothing happens.” The `filtered_plan` mode supplies only
-the valid executed actions after removing those no-effect steps. In
+valid executed actions with an effect. For each exact (pre-action observation, executed action)
+pair it keeps the first such interaction in the episode, even when repetitions are nonconsecutive. In
 `reflected_plan` mode the run's base model, with LoRA disabled, selects numbered
 steps from that filtered trace. A shorter selection must win on its final action
 in a fresh replay of the same game and seed. Otherwise the filtered plan is used.
 Each selected trajectory stores its final privilege in the success bucket on
 first use, including fallback decisions. Checkpoints preserve the cache.
 In each attempt's `update.json`, `teacher_plans` follows `sampled_positions` order.
-Count entries with `cache_hit: false` for one-time planning cost and acceptance
-statistics. The `seconds` field measures original plan preparation including replay.
+The `source_indices` field lists zero-based positions in the original rollout for the final plan.
+DMPO can populate the same cache on first use of a recovered trajectory. Count each source
+trajectory once when measuring plan preparation (the `seconds` field includes replay).
 
 The policy is recorded as `family_five_tier_v2` in run metadata and update logs.
 Old six-tier relevant runs cannot resume under this policy; start a fresh run.
@@ -855,15 +857,20 @@ or run the heat200 preset directly:
 .venv/bin/python -m alfworld.continual --config configs/continual-heat-place-200-ascent-buckets-relevant-retry5-dmpo.yaml
 ```
 
-Each successful retest contributes one pair with the latest failed attempt for
+Each successful retest with a nonempty chosen selection contributes one training pair with the latest failed attempt for
 the same stream position and seed. After all retests for the primary episode
 finish, a batch with at least one recovery triggers one optimizer step over all
 pairs accumulated in the current memory scope. Each pair has equal weight.
 The preference bucket is checkpointed and follows the existing task-reset policy.
 
 The implementation uses Eq. 16, summing the response token log probabilities
-within each turn under its recorded rollout prefix and applying the paper's
-turn weights separately to the chosen and rejected trajectories. The reference
+on the retained chosen turns and on every turn of the latest failed attempt. The chosen
+selection follows the final filtered or replay-verified reflected teacher plan. With
+`success_record` teacher privilege, DMPO applies the deterministic filter to the chosen
+side. Each chosen prefix starts with the original task prompt and includes only earlier
+retained responses and their returned feedback. Response targets retain the tokens
+generated during rollout. The rejected side uses its original prefixes and responses.
+Turn weights are computed separately over these two sequences. The reference
 for the entire bucket is the active LoRA immediately after this round's ASCENT
 distillation, the same policy that generated the retests. Each round takes a
 single DMPO step from its reference, so the pre-step loss is always log(2).

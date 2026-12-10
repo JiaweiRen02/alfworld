@@ -17,10 +17,10 @@ def turn_weight(t, length, gamma):
 
 
 def response_logp(trainer, step):
-    """Score a single turn under its recorded rollout prefix."""
+    """Score a single turn under its supplied preference prefix."""
     prompt, response = step["input_token_ids"], step["output_token_ids"]
     if not prompt:
-        raise ValueError("DMPO requires the recorded rollout prefix")
+        raise ValueError("DMPO requires a nonempty conditioning prefix")
     hidden = trainer._response_hidden(prompt + response[:-1], len(response))[0]
     return _sum_logp(trainer, hidden, response)
 
@@ -70,7 +70,7 @@ def train_preferences(trainer, pairs, beta, gamma):
                     if weight and response:
                         prompt = step["input_token_ids"]
                         if not prompt:
-                            raise ValueError("DMPO requires the recorded rollout prefix")
+                            raise ValueError("DMPO requires a nonempty conditioning prefix")
                         turns.append((prompt, response, slope * weight))
         batch_sizes = []
         for indices in trainer.turn_batches([len(p) + len(r) - 1 for p, r, _ in turns]):

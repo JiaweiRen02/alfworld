@@ -2,7 +2,8 @@
 import copy
 from .buckets import DMPO_REFERENCE
 from .cheatsheet import curator_messages, extract_cheatsheet, reference_message
-from .prompting import action_only_history, system_message
+from .plan_pruning import cached_teacher_plan, filtered_indices
+from .prompting import action_only_history, initial_message, observation_message, system_message
 
 
 class Method:
@@ -77,7 +78,7 @@ class Method:
                                    else task_metadata(self.config, entry))
         if episode.outcome["success"]:
             if retry and self.config.buckets.dmpo:
-                # The chosen trajectory lives in success_bucket at this position.
+                # Preserve the failed rollout exactly as scored by the acting policy.
                 self.preference_bucket[position] = {
                     "rejected_attempt": previous["attempt_dir"],
                     "rejected_steps": [{key: step[key] for key in ("input_token_ids", "output_token_ids")}
@@ -88,13 +89,54 @@ class Method:
         else:
             self.failure_bucket[position] = record
 
+    def _compressed_turns(self, episode_id, steps, kept):
+        """Encode each response under the task prompt and earlier retained exchanges."""
+        if not kept:
+            return []
+        first = steps[0]
+        messages = [system_message(self.config.action_mode, self.config.output_format),
+                    initial_message(episode_id, first["observation"], first["admissible_commands"],
+                                    self.config.action_mode)]
+        turns = []
+        for i in kept:
+            context = action_only_history(messages) if self.config.history_format == "action_only" else messages
+            _, _, prefix, _ = self.backend.prepare_input(context)
+            step = steps[i]
+            turns.append({"input_token_ids": prefix, "output_token_ids": step["output_token_ids"]})
+            if i != kept[-1]:
+                messages.append({"role": "assistant", "content": step["raw_output"]})
+                messages.append(observation_message(step["feedback"], step["next_admissible_commands"],
+                                                    self.config.action_mode, step["score"]))
+        return turns
+
     def update_preferences(self):
-        pairs = [(self.success_bucket[k]["episode"]["steps"], record["rejected_steps"])
-                 for k, record in self.preference_bucket.items()]
+        from .types import Episode
+
+        pairs, positions, selections = [], [], []
+        for position, pair in self.preference_bucket.items():
+            if "chosen_steps" not in pair:
+                entry = self.success_bucket[position]
+                episode = Episode(**entry["episode"])
+                if self.config.buckets.teacher_privilege == "success_record":
+                    # Raw teacher privilege has no cached plan; DMPO still filters its chosen side.
+                    kept = filtered_indices(episode.steps)
+                else:
+                    plan, _ = cached_teacher_plan(self.config, self.backend, episode, entry)
+                    kept = plan["source_indices"]
+                pair["chosen_steps"] = self._compressed_turns(episode.episode_id, episode.steps, kept)
+                pair["chosen_indices"] = kept
+            if pair["chosen_steps"]:
+                pairs.append((pair["chosen_steps"], pair["rejected_steps"]))
+                positions.append(position)
+                selections.append({"position": position, "chosen_indices": pair["chosen_indices"],
+                                   "rejected_turns": len(pair["rejected_steps"])})
+        if not pairs:
+            return {"kind": "dmpo", "skipped": True, "skip_reason": "empty_chosen_trajectories",
+                    "pair_positions": [], "optimizer_steps": 0, "loss": None, "seconds": 0.0}
         result = self.backend.dmpo_update(pairs)
         before = self.version
         self.version += 1
-        return {**result, "kind": "dmpo", "pair_positions": list(self.preference_bucket),
+        return {**result, "kind": "dmpo", "pair_positions": positions, "pair_turns": selections,
                 "reference_policy": DMPO_REFERENCE, "reference_model_version": before,
                 "version_before": before, "version_after": self.version}
 
@@ -139,12 +181,9 @@ class Method:
             episodes = [Episode(**entry["episode"]) for entry in entries]
             plans = []
             if self.config.buckets.teacher_privilege != "success_record":
-                from .plan_pruning import build_teacher_plan
                 for entry, source in zip(entries, episodes):
-                    cached = "teacher_plan" in entry
-                    if not cached:
-                        entry["teacher_plan"] = build_teacher_plan(self.config, self.backend, source, entry)
-                    plans.append({**entry["teacher_plan"], "cache_hit": cached})
+                    plan, cached = cached_teacher_plan(self.config, self.backend, source, entry)
+                    plans.append({**plan, "cache_hit": cached})
             kwargs = {"records": [plan["prefix"] for plan in plans]} if plans else {}
             result = (self.backend.distill_batch(episodes, **kwargs) if sampled else
                 {"skipped": True, "skip_reason": "empty_success_bucket",

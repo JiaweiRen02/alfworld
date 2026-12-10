@@ -2,24 +2,45 @@
 from .negative_ul import is_no_effect
 
 
-def format_pruning_record(initial_observation, steps):
-    """Number the filtered interactions from one and return their actions in the same order."""
+def filtered_indices(steps):
+    """Indices of the first effective, admissible action in each observed state."""
+    seen = set()
+    kept = []
+    for i, step in enumerate(steps):
+        action = step["executed_action"]
+        if (step["format_error"] is not None or action is None or step.get("invalid_action")
+                or action not in step["admissible_commands"] or is_no_effect(step)):
+            continue
+        key = (step["observation"], action)
+        if key not in seen:
+            seen.add(key)
+            kept.append(i)
+    return kept
+
+
+def _format_record(initial_observation, steps):
     lines = [initial_observation.strip(), "", "Interactions:"]
     actions = []
     for step in steps:
-        if is_no_effect(step):
-            continue
-        actions.append(step["action"])
-        lines.extend([f'{len(actions)}. {step["action"]}', f'Feedback: {step["feedback"]}'])
+        actions.append(step["executed_action"])
+        lines.extend([f'{len(actions)}. {actions[-1]}', f'Feedback: {step["feedback"]}'])
     return "\n".join(lines), actions
+
+
+def format_pruning_record(initial_observation, steps):
+    return _format_record(initial_observation, [steps[i] for i in filtered_indices(steps)])
+
+
+def _messages(template, record):
+    return [
+        {"role": "system", "content": template["system_prompt"]},
+        {"role": "user", "content": template["user_prompt"].format(record=record)},
+    ]
 
 
 def pruning_messages(template, initial_observation, steps):
     record, actions = format_pruning_record(initial_observation, steps)
-    return [
-        {"role": "system", "content": template["system_prompt"]},
-        {"role": "user", "content": template["user_prompt"].format(record=record)},
-    ], actions
+    return _messages(template, record), actions
 
 
 def replay_plan(game, seed, max_steps, initial, actions):
@@ -71,23 +92,30 @@ def build_teacher_plan(config, backend, episode, entry):
 
     started = time.perf_counter()
     initial = episode.steps[0]["observation"]
-    valid = [step for step in episode.steps if step["format_error"] is None
-             and step["executed_action"] is not None and step["action"] in step["admissible_commands"]]
-    if config.buckets.teacher_privilege == "reflected_plan":
+    kept = filtered_indices(episode.steps)
+    record, actions = _format_record(initial, [episode.steps[i] for i in kept])
+    plan, indices, reason = actions, None, "filtered"
+    if config.buckets.teacher_privilege == "reflected_plan" and actions:
         path = Path(__file__).resolve().parents[2] / "configs/prompts/alfworld-plan-pruning.yaml"
         template = yaml.safe_load(path.read_text())
-        messages, actions = pruning_messages(template, initial, valid)
         game = data_root(config.stream) / entry["entry"]["game"]
         plan, indices, reason = select_plan(
-            backend.generate_base_plan(messages), actions,
+            backend.generate_base_plan(_messages(template, record)), actions,
             lambda candidate: replay_plan(game, entry["seed"], config.max_steps, initial, candidate))
-    else:
-        _, plan = format_pruning_record(initial, valid)
-        actions, indices, reason = plan, None, "filtered"
+        if reason == "verified":
+            kept = [kept[i - 1] for i in indices]
     sequence = "\n".join(f"{i}. {action}" for i, action in enumerate(plan, 1))
     prefix = (f"GOAL ACHIEVED: {episode_goal(episode)}\n"
               f"The task above was SOLVED by the following successful action sequence:\n{sequence}\n"
               "Condition on this successful outcome when choosing the next action.\n\n")
     return {"prefix": prefix, "actions": plan, "candidate_indices": indices, "reason": reason,
-            "raw_steps": len(episode.steps), "filtered_steps": len(actions),
+            "source_indices": kept, "raw_steps": len(episode.steps), "filtered_steps": len(actions),
             "seconds": time.perf_counter() - started}
+
+
+def cached_teacher_plan(config, backend, episode, entry):
+    # Plans predating loop filtering lack a mapping back to original interactions.
+    cached = "source_indices" in entry.get("teacher_plan", {})
+    if not cached:
+        entry["teacher_plan"] = build_teacher_plan(config, backend, episode, entry)
+    return entry["teacher_plan"], cached

@@ -1,3 +1,5 @@
+import copy
+import json
 import unittest
 from unittest.mock import patch
 
@@ -5,7 +7,7 @@ from alfworld.continual.ascent import success_record
 from alfworld.continual.config import Config
 from alfworld.continual.methods import Method
 from alfworld.continual.model import MockBackend
-from alfworld.continual.plan_pruning import select_plan
+from alfworld.continual.plan_pruning import filtered_indices, format_pruning_record, select_plan
 from alfworld.continual.types import Generation
 from test_continual_ascent import episode
 
@@ -53,6 +55,102 @@ class TeacherPlanTests(unittest.TestCase):
         method = Method(config, backend)
         method.retain_bucket_episode(e, {"game": "unused"}, "trace")
         self.assertEqual(method.observe_episode(e)["teacher_plans"][0]["actions"], ["inventory", "take mug 2"])
+
+    def test_keep_first_effective_observation_action_pair(self):
+        base = episode().steps[0]
+        steps = []
+        for obs, action, feedback in [("A", "look", "Nothing happens."), ("A", "look", "first"),
+                                      ("B", "look", "different room"), ("A", "inventory", "different action"),
+                                      ("A", "look", "loop"), ("A", "take", "bad"), ("A", "look", "malformed")]:
+            steps.append({**base, "observation": obs, "action": action, "executed_action": action,
+                          "admissible_commands": ["look", "inventory"], "feedback": feedback})
+        steps[-1].update(format_error="parse error", executed_action=None)
+        self.assertEqual(filtered_indices(steps), [1, 2, 3])
+        text, actions = format_pruning_record("task", steps)
+        self.assertEqual(actions, ["look", "look", "inventory"])
+        self.assertIn("2. look\nFeedback: different room", text)
+        self.assertNotIn("loop", text)
+
+    def test_dmpo_compresses_only_chosen_and_reuses_final_teacher_selection(self):
+        for mode, decision, kept in [("filtered_plan", "filtered", [0, 2, 4]),
+                                     ("reflected_plan", "verified", [0, 4]),
+                                     ("reflected_plan", "did_not_win", [0, 2, 4])]:
+            with self.subTest(mode=mode, decision=decision):
+                config = Config(method="ascent-buckets")
+                config.buckets.teacher_privilege = mode
+                config.buckets.dmpo = True
+                backend = MockBackend(config)
+                method = Method(config, backend)
+                e = episode()
+                first = e.steps[0]
+                e.steps = []
+                for i, (action, obs) in enumerate([("look", first["observation"]), ("bogus", "hall"),
+                                                   ("look", "table"), ("look", "table"), ("take", "table")]):
+                    e.steps.append({**first, "step": i + 1, "observation": obs, "action": action,
+                                    "executed_action": action, "admissible_commands": ["look", "take"],
+                                    "feedback": f"feedback_{i}", "next_admissible_commands": ["look", "take"],
+                                    "score": 0, "raw_output": f"response_{i}", "input_token_ids": [20 + i],
+                                    "output_token_ids": [40 + i, 2]})
+                e.outcome["success"] = False
+                method.retain_bucket_episode(e, {"game": "game"}, "failure")
+                rejected = [{key: step[key] for key in ("input_token_ids", "output_token_ids")} for step in e.steps]
+                e = copy.deepcopy(e)
+                e.outcome["success"] = True
+                method.retain_bucket_episode(e, {"game": "game"}, "success", retry=True)
+                entry = method.success_bucket[e.position]
+                entry["teacher_plan"] = {"actions": ["stale cached loop"]}
+                with patch.object(backend, "generate_base_plan", return_value=Generation("[1,3]", "", [], [], 0)) as gen, patch(
+                        "alfworld.continual.plan_pruning.replay_plan", return_value=decision), patch.object(
+                        backend, "dmpo_update", wraps=backend.dmpo_update) as update:
+                    result = method.update_preferences()
+                    chosen, actual_rejected = update.call_args.args[0][0]
+                    self.assertEqual(actual_rejected, rejected)
+                    self.assertEqual(result["pair_turns"][0]["chosen_indices"], kept)
+                    self.assertEqual([t["output_token_ids"] for t in chosen], [e.steps[i]["output_token_ids"] for i in kept])
+                    for j, turn in enumerate(chosen):
+                        messages = json.loads(bytes(turn["input_token_ids"]))
+                        self.assertIn("Your task is to", messages[1]["content"])
+                        self.assertEqual([m["content"] for m in messages if m["role"] == "assistant"],
+                                         [f"response_{i}" for i in kept[:j]])
+                        self.assertEqual(len(messages), 2 + 2 * j)
+                        for feedback, i in zip(messages[3::2], kept[:j]):
+                            self.assertIn(f"feedback_{i}", feedback["content"])
+                    resumed = Method(config, backend)
+                    resumed.load_state_dict(method.state_dict())
+                    with patch.object(backend, "distill_batch", wraps=backend.distill_batch) as distill:
+                        teacher = resumed.observe_episode(e)["teacher_plans"][0]
+                        self.assertEqual(distill.call_args.args[0][0].steps, e.steps)
+                    self.assertTrue(teacher["cache_hit"])
+                    self.assertEqual((teacher["source_indices"], teacher["reason"]), (kept, decision))
+                    resumed.update_preferences()
+                    self.assertEqual(update.call_args.args[0][0], (chosen, rejected))
+                    self.assertEqual(gen.call_count, int(mode == "reflected_plan"))
+
+    def test_raw_teacher_mode_still_filters_dmpo_and_skips_empty_chosen(self):
+        config = Config(method="ascent-buckets")
+        config.buckets.dmpo = True
+        backend = MockBackend(config)
+        method = Method(config, backend)
+        e = episode()
+        e.outcome["success"] = False
+        method.retain_bucket_episode(e, {}, "failed")
+        e.outcome["success"] = True
+        method.retain_bucket_episode(e, {}, "won", retry=True)
+        with patch.object(backend, "dmpo_update", wraps=backend.dmpo_update) as update:
+            method.update_preferences()
+            chosen, rejected = update.call_args.args[0][0]
+            self.assertEqual([t["output_token_ids"] for t in chosen], [e.steps[0]["output_token_ids"]])
+            self.assertEqual(len(rejected), len(e.steps))
+
+            empty = Method(config, backend)
+            e.steps[0]["feedback"] = "Nothing happens."
+            e.outcome["success"] = False
+            empty.retain_bucket_episode(e, {}, "failed")
+            e.outcome["success"] = True
+            empty.retain_bucket_episode(e, {}, "won", retry=True)
+            result = empty.update_preferences()
+            self.assertTrue(result["skipped"])
+            self.assertEqual((result["optimizer_steps"], empty.version, update.call_count), (0, 0, 1))
 
     def test_invalid_selection_falls_back_without_replay(self):
         actions = ["inventory", "look"]
