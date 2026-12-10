@@ -45,10 +45,10 @@ class DmpoTests(unittest.TestCase):
         run(config, resume=True, backend_factory=MockBackend, env_factory=Env)
         root = Path(config.output_dir)
         state, rows = load_checkpoint(root)
-        self.assertEqual([r["preference_bucket_size"] for r in rows], [0, 0, 2, 3, 3])
-        self.assertEqual([r["model_version_after"] for r in rows], [0, 0, 2, 4, 5])
+        self.assertEqual([r["preference_bucket_size"] for r in rows], [0, 0, 2, 2, 3])
+        self.assertEqual([r["model_version_after"] for r in rows], [0, 0, 2, 3, 5])
         self.assertEqual([r["model_version"] for r in rows[2]["retests"]], [1, 1])
-        for i, expected in ((2, {0, 1}), (3, {0, 1, 3})):
+        for i, expected in ((2, {0, 1}), (4, {0, 1, 3})):
             update = json.loads((root / rows[i]["attempt_dir"] / "dmpo_update.json").read_text())
             self.assertEqual(set(update["pair_positions"]), expected)
             self.assertEqual(update["reference_policy"], "post_ascent_lora")

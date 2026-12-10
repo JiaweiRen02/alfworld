@@ -50,7 +50,7 @@ class BucketTests(unittest.TestCase):
         for i in range(5):
             e.position = i
             method.retain_bucket_episode(e, {"game": str(i)}, "original")
-        self.assertEqual(len(set(method.sample_failures())), 3)
+        self.assertEqual(len(set(method.sample_failures(5))), 3)
         e.position = 0
         method.retain_bucket_episode(e, {"game": "0"}, "failed-retry", retry=True)
         self.assertEqual(len(method.failure_bucket), 5)
@@ -76,22 +76,28 @@ class BucketTests(unittest.TestCase):
         e.outcome["success"] = False
         method.retain_bucket_episode(e, {}, "first")
         for i in range(5):
-            self.assertEqual(method.sample_failures(), [0])
+            self.assertEqual(method.sample_failures(1), [0])
             method.retain_bucket_episode(e, {}, "retry", retry=True)
         self.assertEqual(method.failure_bucket[0]["retry_count"], 5)
         restored = Method(config, MockBackend(config))
         restored.load_state_dict(method.state_dict())
-        self.assertEqual(restored.sample_failures(), [])
+        self.assertEqual(restored.sample_failures(2), [])
         self.assertIn(0, restored.failure_bucket)
         e.position = 1
         restored.retain_bucket_episode(e, {}, "new")
-        self.assertEqual(restored.sample_failures(), [1])
+        self.assertEqual(restored.sample_failures(2), [1])
         config.buckets.max_retries_per_task = 0
-        self.assertEqual(restored.sample_failures(), [])
+        self.assertEqual(restored.sample_failures(2), [])
         config.buckets.max_retries_per_task = None
-        self.assertEqual(set(restored.sample_failures()), {0, 1})
+        self.assertEqual(set(restored.sample_failures(2)), {0, 1})
 
     def test_runner_stops_at_five_retests(self):
+        self.check_retry_cap_on_resume(legacy=False)
+
+    def test_legacy_resume_keeps_same_round_retests(self):
+        self.check_retry_cap_on_resume(legacy=True)
+
+    def check_retry_cap_on_resume(self, legacy):
         fixture = protocol_tests.ProtocolTests()
         fixture.setUp()
         self.addCleanup(fixture.tearDown)
@@ -99,7 +105,8 @@ class BucketTests(unittest.TestCase):
         config.method = "ascent-buckets"
         config.buckets.max_retries_per_task = 5
         config.stream.limit = 9
-        config.checkpoint_interval = 2
+        config.checkpoint_interval = 1 if legacy else 2
+        interrupt_position = 1 if legacy else 5
 
         class Env(FakeEnv):
             crash = True
@@ -107,7 +114,7 @@ class BucketTests(unittest.TestCase):
                 super().__init__()
                 self.position = seed - config.stream.seed
             def reset(self):
-                if self.position == 5 and Env.crash:
+                if self.position == interrupt_position and Env.crash:
                     raise RuntimeError("interrupted before cap")
                 return super().reset()
             def step(self, action):
@@ -116,11 +123,17 @@ class BucketTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             run(config, backend_factory=MockBackend, env_factory=Env)
+        root = Path(config.output_dir)
+        if legacy:
+            path = root / "metadata.json"
+            saved = json.loads(path.read_text())
+            saved["protocol"] = "streaming_adaptation_with_failure_retests_v1"
+            path.write_text(json.dumps(saved))
         Env.crash = False
         run(config, resume=True, backend_factory=MockBackend, env_factory=Env)
-        root = Path(config.output_dir)
         state, rows = load_checkpoint(root)
         retries = [t for r in rows for t in r["retests"]]
+        self.assertEqual(retries[0]["trigger_position"], 1 if legacy else 2)
         self.assertEqual([t["retry_count"] for t in retries], [1, 2, 3, 4, 5])
         self.assertEqual(state["method"]["failure_bucket"][1]["retry_count"], 5)
         self.assertEqual(rows[-1]["failure_bucket_size"], 1)
@@ -188,7 +201,8 @@ class BucketTests(unittest.TestCase):
             restored.retain_bucket_episode(e, {}, "failed")
         restored.success_bucket.clear()
         self.assertTrue(restored.observe_episode(e)["skipped"])
-        self.assertEqual(restored.sample_failures(), [7])
+        self.assertEqual(restored.sample_failures(7), [])
+        self.assertEqual(restored.sample_failures(8), [7])
         with tempfile.TemporaryDirectory() as tmp:
             config.stream.data_dir = tmp
             Path(tmp, "traj_data.json").write_text(json.dumps({
@@ -269,9 +283,9 @@ class BucketTests(unittest.TestCase):
                 super().__init__()
                 self.position = seed - config.stream.seed
             def reset(self):
-                if Env.fail == "after_train" and self.position == 1 and Backend.active.updates == 2:
+                if Env.fail == "after_train" and self.position == 1 and Backend.active.updates == 3:
                     raise RuntimeError("injected")
-                if Env.fail == "during_retry" and self.position == 2 and Backend.active.updates == 3:
+                if Env.fail == "during_retry" and self.position == 2 and Backend.active.updates == 4:
                     raise RuntimeError("injected")
                 return super().reset()
             def step(self, action):
@@ -288,11 +302,12 @@ class BucketTests(unittest.TestCase):
         result, clean, rows = execute("clean")
         self.assertEqual([r["success"] for r in rows], [True, False, False, False, False])
         self.assertEqual(result["success_rate"], .2)
-        self.assertEqual(result["solved_rate"], 1.)
-        self.assertEqual(result["retest_episodes"], 4)
+        self.assertEqual(result["solved_rate"], .8)
+        self.assertEqual(result["retest_episodes"], 3)
         self.assertEqual(clean["backend"]["updates"], 5)
-        self.assertFalse(clean["method"]["failure_bucket"])
-        self.assertEqual(rows[1]["retests"][0]["position"], 1)
+        self.assertEqual(set(clean["method"]["failure_bucket"]), {4})
+        self.assertEqual([[t["position"] for t in row["retests"]] for row in rows],
+                         [[], [], [1], [2], [3]])
         self.assertNotIn(1, rows[1]["sampled_training_positions"])
         for fail in ("after_train", "during_retry"):
             Env.fail = fail
@@ -304,7 +319,7 @@ class BucketTests(unittest.TestCase):
             self.assertEqual(resumed["rng"]["python"], clean["rng"]["python"])
             self.assertEqual([r["sampled_training_positions"] for r in resumed_rows],
                              [r["sampled_training_positions"] for r in rows])
-            self.assertEqual(resumed_result["solved_rate"], 1.)
+            self.assertEqual(resumed_result["solved_rate"], .8)
             for row in resumed_rows:
                 update = json.loads((Path(config.output_dir) / row["attempt_dir"] / "update.json").read_text())
                 self.assertEqual(update["success_sampling"], sampling)

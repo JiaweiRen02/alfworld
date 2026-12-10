@@ -785,8 +785,10 @@ Each first visit stores its complete trajectory in an unbounded success/failure
 bucket. Uniformly sample up to `buckets.train_batch_size` (default 3) successes
 without replacement and perform one ASCENT update (default two optimizer steps,
 frozen base teacher, equal episode weights). This also happens after failed visits.
-After an update, sample up to `buckets.retry_batch_size` (default 3) failures and
-restart their original games with their original environment seeds using the new
+After an update, sample up to `buckets.retry_batch_size` (default 3) failures from
+earlier stream positions. A newly failed task becomes eligible on the next position.
+Runs started with the v1 retest protocol keep same-round eligibility on resume.
+Restart each sampled game with its original environment seed using the updated
 model. Successful retests move their new successful trajectories to the success
 bucket; unsuccessful retests remain eligible. Retests never recursively train.
 An empty success bucket skips training and retests. Recovered trajectories become

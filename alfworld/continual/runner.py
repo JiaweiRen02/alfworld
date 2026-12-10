@@ -85,7 +85,7 @@ def metadata(split="valid_seen", method=None):
             "bucket_relevance_policy": RELEVANCE_POLICY,
             "dmpo_reference_policy": DMPO_REFERENCE,
             "python": sys.version,
-            "protocol": ("streaming_adaptation_with_failure_retests_v1" if method == "ascent-buckets"
+            "protocol": ("streaming_adaptation_with_failure_retests_v2" if method == "ascent-buckets"
                          else f"{split}_streaming_adaptation"),
             "ascent_icl_training_context": "current_episode_v1",
             "success_only_sft_context": "full_episode_v2",
@@ -213,8 +213,7 @@ def run_episode(config, entry, position, method, log, env_factory=TextEnvironmen
         return drive_episodes([rollout], lambda requests: [method.backend.generate(requests[0])])[0]
 
 
-def run_retests(config, index, method, log, root, env_factory):
-    positions = method.sample_failures()
+def run_retests(config, index, positions, method, log, root, env_factory):
     rollouts, logs = [], []
     with ExitStack() as stack:
         try:
@@ -255,6 +254,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
     config.validate()
     root = Path(config.output_dir).resolve()
     with run_lock(root):
+        run_metadata = metadata(config.stream.split, config.method)
         if (root / "config.json").exists():
             if not resume:
                 raise ValueError("Output directory already contains a run; use --resume or a new directory")
@@ -327,7 +327,9 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             if (config.method == "ascent-icl"
                     and saved_metadata.get("ascent_icl_training_context") != "current_episode_v1"):
                 raise ValueError("ASCENT+ICL training context changed; start a new run instead of resuming a legacy checkpoint")
-            if saved_metadata["packages"] != metadata()["packages"]:
+            if config.method == "ascent-buckets":
+                run_metadata["protocol"] = saved_metadata["protocol"]
+            if saved_metadata["packages"] != run_metadata["packages"]:
                 raise ValueError("Installed package versions changed since the original run")
             manifest = validate_manifest(json.loads((root / "manifest.json").read_text()), config.stream)
         else:
@@ -338,14 +340,14 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             manifest = prepare_manifest(config.stream)
             write_json(root / "manifest.json", manifest)
             write_json(root / "config.json", config.to_dict())
-            write_json(root / "metadata.json", metadata(config.stream.split, config.method))
+            write_json(root / "metadata.json", run_metadata)
         # Keep all traces from one invocation together, including resumed attempts.
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         trace_root = root / "traces" / stamp
         trace_root.mkdir(parents=True, exist_ok=False)
         write_json(trace_root / "invocation.json", {
             "started_at_utc": stamp, "resume": resume, "config": config.to_dict(),
-            "metadata": metadata(config.stream.split, config.method), "system_message": system_message(config.action_mode, config.output_format),
+            "metadata": run_metadata, "system_message": system_message(config.action_mode, config.output_format),
         })
         print(f"Execution traces: {trace_root}", flush=True)
         seed_all(config.stream.seed, config)
@@ -425,7 +427,10 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                 retry_wall_seconds = 0.0
                 if config.method == "ascent-buckets" and not update.get("skipped", False):
                     retry_start = time.perf_counter()
-                    retries = run_retests(config, index, method, log, root, env_factory)
+                    # Runs started with v1 also sample the current failure on resume.
+                    legacy_retests = run_metadata["protocol"] == "streaming_adaptation_with_failure_retests_v1"
+                    positions = method.sample_failures(None if legacy_retests else index)
+                    retries = run_retests(config, index, positions, method, log, root, env_factory)
                     retry_wall_seconds = time.perf_counter() - retry_start
 
                 dmpo = None

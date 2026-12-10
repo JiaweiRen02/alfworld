@@ -98,11 +98,11 @@ class Method:
                 "reference_policy": DMPO_REFERENCE, "reference_model_version": before,
                 "version_before": before, "version_after": self.version}
 
-    def sample_failures(self):
+    def sample_failures(self, current_position):
         import random
         cap = self.config.buckets.max_retries_per_task
         keys = [position for position, record in self.failure_bucket.items()
-                if cap is None or record["retry_count"] < cap]
+                if position != current_position and (cap is None or record["retry_count"] < cap)]
         return random.sample(keys, min(len(keys), self.config.buckets.retry_batch_size))
 
     def sample_successes(self, episode):
