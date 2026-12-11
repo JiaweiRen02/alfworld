@@ -22,9 +22,9 @@ Organize useful entries as <memory_item> blocks containing a <description>, a sh
 <example>, episode references, and a Count of observed successful uses. Preserve
 counts and increment only when the new episode provides supporting evidence.
 Prefer reusable task procedures and recovery strategies over a transcript recap.
-Return only one nonempty <cheatsheet>...</cheatsheet> block containing the entire
-updated reference. Keep it concise enough to finish within the output token budget;
-include the closing tag. Do not add a reasoning preamble or ReAct response."""
+Start your response with <cheatsheet> and end it with </cheatsheet>. Put all updated
+<memory_item> entries inside that single nonempty block. Keep the reference concise
+enough to finish within the output token budget. Do not add a reasoning preamble or ReAct response."""
 
 
 def reference_message(cheatsheet):
@@ -45,7 +45,7 @@ def curator_messages(cheatsheet, episode, max_new_tokens):
     return [{"role": "system", "content": CURATOR_SYSTEM},
             {"role": "user", "content": (
                 f"OUTPUT BUDGET: {max_new_tokens} tokens, including tags.\n\n"
-                "PREVIOUS CHEATSHEET:\n" + (cheatsheet or "(empty)")
+                f"PREVIOUS CHEATSHEET:\n<cheatsheet>\n{cheatsheet}\n</cheatsheet>"
                 + "\n\nCOMPLETED EPISODE (task, raw reasoning/actions, observations and feedback):\n"
                 + json.dumps(evidence, ensure_ascii=False, indent=2)
             )}]

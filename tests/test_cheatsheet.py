@@ -42,6 +42,7 @@ class CheatsheetTests(unittest.TestCase):
         request, budget = backend.requests[0]
         self.assertEqual(budget, 512)
         self.assertEqual(request[0]["content"], CURATOR_SYSTEM)
+        self.assertIn("PREVIOUS CHEATSHEET:\n<cheatsheet>\n\n</cheatsheet>", request[1]["content"])
         evidence = json.loads(request[1]["content"].split("observations and feedback):\n")[1])
         self.assertEqual(evidence["messages"], first.messages)
         self.assertIn('"success": false', request[1]["content"])
@@ -62,7 +63,8 @@ class CheatsheetTests(unittest.TestCase):
         backend.response = "<cheatsheet>Old and new strategies.</cheatsheet>"
         method.observe_episode(second)
         self.assertEqual(len(backend.requests), 2)
-        self.assertIn(previous, backend.requests[1][0][1]["content"])
+        self.assertIn(f"PREVIOUS CHEATSHEET:\n<cheatsheet>\n{previous}\n</cheatsheet>",
+                      backend.requests[1][0][1]["content"])
         self.assertEqual(method.cheatsheet, "Old and new strategies.")
         restored = Method(config, backend)
         restored.load_state_dict(copy.deepcopy(method.state_dict()))
