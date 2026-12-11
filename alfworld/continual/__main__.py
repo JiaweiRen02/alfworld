@@ -22,6 +22,8 @@ def main():
     parser.add_argument("--split", choices=STREAM_SPLITS)
     parser.add_argument("--action-mode", choices=["free", "admissible"])
     parser.add_argument("--teacher-privilege", choices=["success_record", "filtered_plan", "reflected_plan"])
+    parser.add_argument("--teacher-plan-include-reasoning", action=argparse.BooleanOptionalAction, default=None,
+                        help="Include retained steps' ReAct reasoning in the distillation teacher plan")
     parser.add_argument("--dmpo", action=argparse.BooleanOptionalAction, default=None,
                         help="Apply one full-bucket DMPO step after a retry batch recovers a task")
     parser.add_argument("--output-dir")
@@ -56,6 +58,8 @@ def main():
     config = load_config(args.config)
     if args.teacher_privilege is not None:
         config.buckets.teacher_privilege = args.teacher_privilege
+    if args.teacher_plan_include_reasoning is not None:
+        config.buckets.teacher_plan_include_reasoning = args.teacher_plan_include_reasoning
     if args.dmpo is not None:
         config.buckets.dmpo = args.dmpo
     if args.replay_buffer_size is not None:

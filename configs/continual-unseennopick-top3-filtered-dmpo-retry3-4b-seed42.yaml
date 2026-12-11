@@ -33,6 +33,7 @@ ascent:
   logits_chunk_tokens: 32
 buckets:
   teacher_privilege: filtered_plan
+  teacher_plan_include_reasoning: false
   success_sampling: relevant
   train_batch_size: 3
   retry_batch_size: 3

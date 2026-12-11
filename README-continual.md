@@ -838,6 +838,10 @@ step ends the run. Returning to a location after visiting another is preserved. 
 `reflected_plan` mode the run's base model, with LoRA disabled, selects numbered
 steps from that filtered trace. A shorter selection must win on its final action
 in a fresh replay of the same game and seed. Otherwise the filtered plan is used.
+Filtered and reflected teacher plans default to actions only. Set
+`buckets.teacher_plan_include_reasoning: true` or pass `--teacher-plan-include-reasoning`
+to pair each retained action with its recorded ReAct reasoning in the teacher prefix.
+A step with no recorded reasoning contributes just its action.
 Each selected trajectory stores its final privilege in the success bucket on
 first use, including fallback decisions. Checkpoints preserve the cache.
 In each attempt's `update.json`, `teacher_plans` follows `sampled_positions` order.

@@ -23,9 +23,11 @@ class TeacherPlanTests(unittest.TestCase):
             e.position = position
             step = e.steps[0]
             step["feedback"] = "Nothing happens."
+            step["reasoning"] = "excluded reasoning"
             for i, action in enumerate(["inventory", f"take mug {position}"], 3):
                 e.steps.append({**step, "step": i, "action": action, "executed_action": action,
-                                "admissible_commands": [action], "feedback": "OK"})
+                                "admissible_commands": [action], "feedback": "OK",
+                                "reasoning": f"source {i}" if i == 4 else None})
             self.assertIn("Action: look", success_record(e)[0])
             method.retain_bucket_episode(e, {"game": str(position)}, "trace")
 
@@ -46,6 +48,7 @@ class TeacherPlanTests(unittest.TestCase):
                     self.assertEqual(plan["actions"], (["inventory"] if pos == 1 else []) + [f"take mug {pos}"])
                     self.assertIn(f"take mug {pos}", prefix)
                     self.assertNotIn("look", prefix)
+                    self.assertNotIn("Reasoning:", prefix)
                 state = method.state_dict()
                 method = Method(config, backend)
                 method.load_state_dict(state)
@@ -55,6 +58,13 @@ class TeacherPlanTests(unittest.TestCase):
         method = Method(config, backend)
         method.retain_bucket_episode(e, {"game": "unused"}, "trace")
         self.assertEqual(method.observe_episode(e)["teacher_plans"][0]["actions"], ["inventory", "take mug 2"])
+        config.buckets.teacher_plan_include_reasoning = True
+        result = method.observe_episode(e)
+        self.assertFalse(result["teacher_plans"][0]["cache_hit"])
+        prefix = result["teacher_records"][0]
+        self.assertIn("1. inventory\n2. Reasoning: source 4\nAction: take mug 2", prefix)
+        self.assertNotIn("excluded reasoning", prefix)
+        self.assertTrue(method.observe_episode(e)["teacher_plans"][0]["cache_hit"])
 
     def test_only_collapse_adjacent_identical_effective_commands(self):
         base = episode().steps[0]
@@ -83,6 +93,7 @@ class TeacherPlanTests(unittest.TestCase):
             with self.subTest(mode=mode, decision=decision):
                 config = Config(method="ascent-buckets")
                 config.buckets.teacher_privilege = mode
+                config.buckets.teacher_plan_include_reasoning = True
                 config.buckets.dmpo = True
                 backend = MockBackend(config)
                 method = Method(config, backend)
@@ -94,7 +105,7 @@ class TeacherPlanTests(unittest.TestCase):
                     e.steps.append({**first, "step": i + 1, "observation": obs, "action": action,
                                     "executed_action": action, "admissible_commands": ["look", "take"],
                                     "feedback": f"feedback_{i}", "next_admissible_commands": ["look", "take"],
-                                    "score": 0, "raw_output": f"response_{i}", "input_token_ids": [20 + i],
+                                    "score": 0, "reasoning": f"reason_{i}", "raw_output": f"response_{i}", "input_token_ids": [20 + i],
                                     "output_token_ids": [40 + i, 2]})
                 e.outcome["success"] = False
                 method.retain_bucket_episode(e, {"game": "game"}, "failure")
@@ -127,6 +138,8 @@ class TeacherPlanTests(unittest.TestCase):
                         self.assertEqual(distill.call_args.args[0][0].steps, e.steps)
                     self.assertTrue(teacher["cache_hit"])
                     self.assertEqual((teacher["source_indices"], teacher["reason"]), (kept, decision))
+                    for i, step in enumerate(e.steps):
+                        self.assertEqual(step["reasoning"] in teacher["prefix"], i in kept)
                     resumed.update_preferences()
                     self.assertEqual(update.call_args.args[0][0], (chosen, rejected))
                     self.assertEqual(gen.call_count, int(mode == "reflected_plan"))

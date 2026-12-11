@@ -75,6 +75,7 @@ class BucketConfig:
     dmpo: bool = False
     dmpo_beta: float = 0.1
     dmpo_gamma: float = 0.9
+    teacher_plan_include_reasoning: bool = False
 
 
 @dataclass
@@ -277,6 +278,10 @@ class Config:
             raise ValueError("Unknown buckets.teacher_privilege")
         if self.buckets.teacher_privilege != "success_record" and self.method != "ascent-buckets":
             raise ValueError("Plan privilege requires ascent-buckets")
+        if not isinstance(self.buckets.teacher_plan_include_reasoning, bool):
+            raise ValueError("buckets.teacher_plan_include_reasoning must be a boolean")
+        if self.buckets.teacher_plan_include_reasoning and self.buckets.teacher_privilege == "success_record":
+            raise ValueError("teacher_plan_include_reasoning requires filtered_plan or reflected_plan")
         if self.buckets.success_sampling not in ("random", "relevant"):
             raise ValueError("buckets.success_sampling must be random or relevant")
         if not isinstance(self.buckets.dmpo, bool):

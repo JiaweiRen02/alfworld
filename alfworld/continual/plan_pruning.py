@@ -106,17 +106,27 @@ def build_teacher_plan(config, backend, episode, entry):
             lambda candidate: replay_plan(game, entry["seed"], config.max_steps, initial, candidate))
         if reason == "verified":
             kept = [kept[i - 1] for i in indices]
-    sequence = "\n".join(f"{i}. {action}" for i, action in enumerate(plan, 1))
+    include_reasoning = config.buckets.teacher_plan_include_reasoning
+    lines = []
+    for number, source_index in enumerate(kept, 1):
+        step = episode.steps[source_index]
+        action = step["executed_action"]
+        reasoning = step.get("reasoning") if include_reasoning else None
+        turn = f"Reasoning: {reasoning}\nAction: {action}" if reasoning else action
+        lines.append(f"{number}. {turn}")
+    sequence = "\n".join(lines)
     prefix = (f"GOAL ACHIEVED: {episode_goal(episode)}\n"
               f"The task above was SOLVED by the following successful action sequence:\n{sequence}\n"
               "Condition on this successful outcome when choosing the next action.\n\n")
     return {"prefix": prefix, "filter_policy": FILTER_POLICY, "actions": plan, "candidate_indices": indices, "reason": reason,
-            "source_indices": kept, "raw_steps": len(episode.steps), "filtered_steps": len(actions),
+            "include_reasoning": include_reasoning, "source_indices": kept, "raw_steps": len(episode.steps), "filtered_steps": len(actions),
             "seconds": time.perf_counter() - started}
 
 
 def cached_teacher_plan(config, backend, episode, entry):
-    cached = entry.get("teacher_plan", {}).get("filter_policy") == FILTER_POLICY
+    plan = entry.get("teacher_plan", {})
+    cached = (plan.get("filter_policy") == FILTER_POLICY
+              and plan.get("include_reasoning", False) == config.buckets.teacher_plan_include_reasoning)
     if not cached:
         entry["teacher_plan"] = build_teacher_plan(config, backend, episode, entry)
     return entry["teacher_plan"], cached
