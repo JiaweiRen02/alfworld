@@ -116,3 +116,15 @@ DC-Cumulative 曾因 GPU 显存耗尽中断，阶段结果取恢复后同步到�
 ## 数据复核
 
 表中方法名链接到本机运行目录。完整运行逐条比对了 `manifest.json` 的 ID 与顺序、`commit.json` 和 `episodes.csv` 的成功标记及步数，再与 `summary.json` 核对总成功率和各类成功数。桶实验还核对了 `retests.json`、首次及重试步数和去重后的累计解决率。阶段结果仅使用快照时已提交的记录。
+
+## 12 月 10 日快照后补跑 · unseen 教师输入对照
+
+`n4-1` 补齐了 Qwen3.5-4B 的 `success_record` 对照。三组均在同一 seed 42 的 134 条 valid_unseen 任务上按相同顺序执行，按任务类重置，使用 Top-3 成功轨迹蒸馏，重试次数均为零。以下步数仅统计策略与环境交互。[补跑校验记录](../runs/launches/valid-unseen-top3-success_record-4b-seed42-20261210T084011Z/verified.json)
+
+| 教师输入 | 首次成功 | 环境总步数 | 每任务平均步数 | Heat | Cool |
+|---|---:|---:|---:|---:|---:|
+| [success_record](../runs/valid-unseen-top3-success_record-4b-seed42-20261210T084011Z/summary.json) | 85/134（63.4%） | 4,108 | 30.66 | 15/23 | 10/21 |
+| [filtered_plan](../runs/valid-unseen-top3-filtered_plan-4b-seed42-20261208T034534Z/summary.json) | 91/134（67.9%） | 3,622 | 27.03 | 9/23 | 18/21 |
+| [reflected_plan](../runs/valid-unseen-top3-reflected_plan-4b-seed42-20261208T034534Z/summary.json) | 85/134（63.4%） | 3,486 | 26.01 | 8/23 | 14/21 |
+
+相对 `success_record`，`filtered_plan` 净增 6 个成功任务（4.5 个百分点），少用 486 个环境步。逐任务配对后，21 条只有过滤计划成功，15 条只有原始成功记录成功。任务类的差异集中在 Cool（过滤计划多 8 条）和 Heat（少 6 条）。`reflected_plan` 与原始成功记录总成功数相同，各有 19 条仅本组成功。
