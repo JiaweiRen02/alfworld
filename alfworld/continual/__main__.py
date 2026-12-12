@@ -12,6 +12,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/continual.yaml")
     parser.add_argument("--method", choices=METHODS)
+    parser.add_argument("--replay", action=argparse.BooleanOptionalAction, default=None,
+                        help="Retry previous failures after each ASCENT episode and distill each recovery")
     parser.add_argument("--kl-direction", choices=["forward", "reverse"],
                         help="ASCENT/ASCENT+ICL/TT-OPSD KL direction (default: forward)")
     parser.add_argument("--replay-buffer-size", type=int,
@@ -56,6 +58,8 @@ def main():
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     config = load_config(args.config)
+    if args.replay is not None:
+        config.ascent.replay = args.replay
     if args.teacher_privilege is not None:
         config.buckets.teacher_privilege = args.teacher_privilege
     if args.teacher_plan_include_reasoning is not None:

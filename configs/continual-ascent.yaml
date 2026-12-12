@@ -24,6 +24,7 @@ model:
   context_overflow: truncate_oldest
   max_new_tokens: 1024
 ascent:
+  replay: false  # retry earlier failed tasks after each episode and distill each recovery once
   replay_buffer_size: 1  # use 10 to replay the latest 10 successful training episodes
   replay_batch_size: 4  # sample up to 4 episodes; capacity 1 keeps the single-episode baseline
   kl_direction: forward  # reverse selects KL(student || teacher)

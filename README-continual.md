@@ -340,6 +340,14 @@ Buffer 仅保存 CPU token 列表，随 adapter/optimizer checkpoint 保存和�
 batch 满 4 局时训练计算量约为长度相近单局的 4 倍，CPU 内存与 checkpoint 按 buffer 容量增长。
 这是 replay 扩展，成功率收益需与单局基线实测比较。
 
+普通 `ascent` 还可以用 `--replay` 或 YAML 的 `ascent.replay: true` 开启失败任务重试，默认关闭。
+每个主 episode 结束后，无论首访成败，都从此前失败的任务中随机、不放回地抽取最多
+`buckets.retry_batch_size` 个（默认 3），用原游戏和种子重试。当前任务从下一局起才有资格。
+`buckets.max_retries_per_task` 限制每个任务的重试次数（默认不限，设为 0 则无重试）。
+同批重试使用同一模型版本。重试成功后移出失败桶，每条成功轨迹独立做一次 ASCENT 蒸馏，
+使用配置的 `ascent.optimizer_steps`，直接训练该轨迹。首访成功轨迹仍按原成功回放配置训练。
+`success_rate` 统计首访，`solved_rate` 包含重试找回的任务；每条成功重试的蒸馏记录在其 `update.json`。
+
 ```bash
 .venv/bin/python -m alfworld.continual \
   --config configs/continual-ascent-replay10.yaml \

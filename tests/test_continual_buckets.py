@@ -18,6 +18,83 @@ import test_continual as protocol_tests
 
 
 class BucketTests(unittest.TestCase):
+    def test_plain_ascent_distills_each_recovery_and_resumes(self):
+        fixture = protocol_tests.ProtocolTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        config = fixture.config
+        config.method = "ascent"
+        config.ascent.replay = True
+        config.ascent.replay_buffer_size = 5
+        config.buckets.max_retries_per_task = 2
+        config.checkpoint_interval = 1
+        config.stream.limit = 6
+        root = Path(config.output_dir)
+
+        class Env(FakeEnv):
+            latest = -1
+
+            def __init__(self, game, steps, seed):
+                super().__init__()
+                self.pos = seed - config.stream.seed
+                Env.latest = max(Env.latest, self.pos)
+
+            def step(self, action):
+                won = self.pos >= 3 or (self.pos < 2 and Env.latest >= 2)
+                return "Done.", int(won), True, {"admissible_commands": ["look"], "won": won}
+
+        class Backend(MockBackend):
+            interrupt = True
+
+            def distill_batch(self, episodes):
+                if Backend.interrupt and self.updates == 1:
+                    raise RuntimeError("interrupted during recovery distillation")
+                result = super().distill_batch(episodes)
+                result["positions"] = [e.position for e in episodes]
+                return result
+
+        with self.assertRaisesRegex(RuntimeError, "interrupted during recovery"):
+            run(config, backend_factory=Backend, env_factory=Env)
+        state, rows = load_checkpoint(root)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(state["method"]["failure_bucket"][0]["retry_count"], 1)
+        self.assertEqual(state["backend"]["updates"], 0)
+        Backend.interrupt = False
+        result = run(config, resume=True, backend_factory=Backend, env_factory=Env)
+        state, rows = load_checkpoint(root)
+        self.assertEqual([r["failure_bucket_size"] for r in rows], [1, 2, 1, 1, 1, 1])
+        self.assertEqual([len(r["retests"]) for r in rows], [0, 1, 2, 1, 1, 0])
+        self.assertEqual(state["method"]["failure_bucket"][2]["retry_count"], 2)
+        self.assertEqual(state["backend"]["updates"], 5)
+        self.assertEqual([e["episode_id"] for e in state["backend"]["replay_buffer"]],
+                         [r["episode_id"] for r in rows[3:]])
+        self.assertEqual(result["success_rate"], 3 / 6)
+        self.assertEqual(result["solved_rate"], 5 / 6)
+        recovered = rows[2]["retests"]
+        self.assertEqual({r["position"] for r in recovered}, {0, 1})
+        for i, retry in enumerate(recovered):
+            self.assertTrue(retry["success"])
+            self.assertEqual(retry["model_version"], 0)
+            update = json.loads((root / retry["attempt_dir"] / "update.json").read_text())
+            self.assertEqual(update["positions"], [retry["position"]])
+            self.assertEqual((update["version_before"], update["version_after"]), (i, i + 1))
+
+        config.ascent.replay = False
+        with self.assertRaisesRegex(ValueError, "Resume configuration differs"):
+            run(config, resume=True, backend_factory=Backend, env_factory=Env)
+        config.output_dir = str(fixture.root / "disabled")
+        Env.latest = -1
+        result = run(config, backend_factory=Backend, env_factory=Env)
+        state, _ = load_checkpoint(Path(config.output_dir))
+        self.assertEqual(state["backend"]["updates"], 3)
+        self.assertNotIn("failure_bucket", state["method"])
+        self.assertNotIn("retest_episodes", result)
+        config_path = Path(config.output_dir) / "config.json"
+        legacy = json.loads(config_path.read_text())
+        del legacy["ascent"]["replay"]
+        config_path.write_text(json.dumps(legacy))
+        run(config, resume=True, backend_factory=Backend, env_factory=Env)
+
     def test_config_and_sampling(self):
         config = load_config("configs/continual-ascent-buckets.yaml").validate()
         config.memory_scope = "task_type"

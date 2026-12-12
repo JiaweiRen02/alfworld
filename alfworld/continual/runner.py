@@ -216,6 +216,7 @@ def run_episode(config, entry, position, method, log, env_factory=TextEnvironmen
 
 
 def run_retests(config, index, positions, method, log, root, env_factory):
+    started = time.perf_counter()
     rollouts, logs = [], []
     with ExitStack() as stack:
         try:
@@ -249,7 +250,15 @@ def run_retests(config, index, positions, method, log, root, env_factory):
                               "input_tokens": sum(s["input_tokens"] for s in episode.steps),
                               "output_tokens": sum(s["output_tokens"] for s in episode.steps)})
             method.retain_bucket_episode(episode, source["entry"], path, retry=True)
-        return summaries
+        rollout_seconds = time.perf_counter() - started
+        if config.ascent.replay:
+            for episode, retry_log, summary in zip(episodes, logs, summaries):
+                summary["training_seconds"] = 0.0
+                if episode.outcome["success"]:
+                    update = method.distill_recovery(episode)
+                    write_json(retry_log.path / "update.json", update)
+                    summary["training_seconds"] = update["seconds"]
+        return summaries, rollout_seconds
 
 
 def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvironment):
@@ -257,6 +266,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
     root = Path(config.output_dir).resolve()
     with run_lock(root):
         run_metadata = metadata(config.stream.split, config.method)
+        if config.ascent.replay:
+            run_metadata["protocol"] = "ascent_with_failure_retests_v1"
         if (root / "config.json").exists():
             if not resume:
                 raise ValueError("Output directory already contains a run; use --resume or a new directory")
@@ -286,6 +297,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                 saved_config["buckets"].setdefault(key, getattr(BucketConfig(), key))
             saved_config.setdefault("projected_kl", asdict(ProjectedKLConfig()))
             saved_config.setdefault("ascent", asdict(AscentConfig()))
+            saved_config["ascent"].setdefault("replay", False)
             saved_config["ascent"].setdefault("kl_direction", "forward")
             saved_config["ascent"].setdefault("replay_buffer_size", 1)
             if (saved_config.get("method") in ("ascent", "ascent-icl")
@@ -424,20 +436,18 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                         "max_new_tokens": config.cheatsheet_max_new_tokens,
                         "cheatsheet_version": method.cheatsheet_version,
                     })
-                if config.method == "ascent-buckets":
+                if config.uses_failure_bucket:
                     method.retain_bucket_episode(episode, entries[index], str(log.path.relative_to(root)))
                 update = method.observe_episode(episode)
                 if update is not None:
                     write_json(log.path / "update.json", update)
                 retries = []
                 retry_wall_seconds = 0.0
-                if config.method == "ascent-buckets" and not update.get("skipped", False):
-                    retry_start = time.perf_counter()
+                if config.ascent.replay or (config.method == "ascent-buckets" and not update.get("skipped", False)):
                     # Runs started with v1 also sample the current failure on resume.
                     legacy_retests = run_metadata["protocol"] == "streaming_adaptation_with_failure_retests_v1"
                     positions = method.sample_failures(None if legacy_retests else index)
-                    retries = run_retests(config, index, positions, method, log, root, env_factory)
-                    retry_wall_seconds = time.perf_counter() - retry_start
+                    retries, retry_wall_seconds = run_retests(config, index, positions, method, log, root, env_factory)
 
                 dmpo = None
                 if config.buckets.dmpo and any(r["success"] for r in retries):
@@ -474,17 +484,20 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                                    curator_output_tokens=update["output_tokens"],
                                    curator_generation_seconds=update["generation_seconds"],
                                    cheatsheet_update_accepted=update["accepted"])
-                if config.method == "ascent-buckets":
+                if config.uses_failure_bucket:
                     if episode.outcome["success"]:
                         solved_positions.add(index)
                     solved_positions.update(r["position"] for r in retries if r["success"])
                     summary.update(retests=retries, retest_wall_seconds=retry_wall_seconds,
-                                   success_bucket_size=len(method.success_bucket),
                                    failure_bucket_size=len(method.failure_bucket),
                                    recovered_tasks=sum(r["success"] for r in retries),
-                                   sampled_training_positions=update["sampled_positions"],
                                    solved_tasks=len(solved_positions),
                                    solved_rate=len(solved_positions) / (index + 1))
+                    if config.ascent.replay:
+                        summary["training_seconds"] += sum(r["training_seconds"] for r in retries)
+                    else:
+                        summary.update(success_bucket_size=len(method.success_bucket),
+                                       sampled_training_positions=update["sampled_positions"])
                 completed.append(summary)
                 training = config.trains_parameters
                 task_end = (index + 1 == len(entries)

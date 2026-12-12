@@ -40,9 +40,10 @@ class AscentProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires ascent"):
             config.validate()
         with patch("sys.argv", ["continual", "--config", "configs/continual-ascent.yaml",
-                                "--replay-buffer-size", "10", "--replay-batch-size", "3"]), \
+                                "--replay", "--replay-buffer-size", "10", "--replay-batch-size", "3"]), \
                 patch("alfworld.continual.__main__.run", return_value={}) as run:
             main()
+            self.assertTrue(run.call_args.args[0].ascent.replay)
             self.assertEqual(run.call_args.args[0].ascent.replay_buffer_size, 10)
             self.assertEqual(run.call_args.args[0].ascent.replay_batch_size, 3)
 

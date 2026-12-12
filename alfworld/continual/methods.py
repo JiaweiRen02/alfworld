@@ -69,9 +69,16 @@ class Method:
         """One entry per original stream instance; retries replace its latest trace."""
         position = episode.position
         previous = self.failure_bucket.get(position, {})
-        record = {"episode": copy.deepcopy(episode.to_dict()), "entry": copy.deepcopy(entry),
+        record = {"entry": copy.deepcopy(entry),
                   "attempt_dir": attempt_dir, "seed": self.config.stream.seed + position,
                   "retry_count": previous.get("retry_count", 0) + int(retry)}
+        if self.config.ascent.replay:
+            if episode.outcome["success"]:
+                self.failure_bucket.pop(position, None)
+            else:
+                self.failure_bucket[position] = record
+            return
+        record["episode"] = copy.deepcopy(episode.to_dict())
         if self.config.buckets.success_sampling == "relevant":
             from .buckets import task_metadata
             record["relevance"] = (copy.deepcopy(previous["relevance"]) if "relevance" in previous
@@ -146,6 +153,14 @@ class Method:
         keys = [position for position, record in self.failure_bucket.items()
                 if position != current_position and (cap is None or record["retry_count"] < cap)]
         return random.sample(keys, min(len(keys), self.config.buckets.retry_batch_size))
+
+    def distill_recovery(self, episode):
+        # An explicit singleton trains the recovered trajectory even with FIFO replay enabled.
+        result = self.backend.distill_batch([episode])
+        before = self.version
+        if not result.get("skipped", False):
+            self.version += 1
+        return {**result, "kind": "ascent", "version_before": before, "version_after": self.version}
 
     def sample_successes(self, episode):
         import random
@@ -286,8 +301,9 @@ class Method:
         if self.config.method == "dc-cumulative":
             state.update(cheatsheet=self.cheatsheet, cheatsheet_version=self.cheatsheet_version)
         if self.config.method == "ascent-buckets":
-            state.update(success_bucket=copy.deepcopy(self.success_bucket),
-                         failure_bucket=copy.deepcopy(self.failure_bucket))
+            state["success_bucket"] = copy.deepcopy(self.success_bucket)
+        if self.config.uses_failure_bucket:
+            state["failure_bucket"] = copy.deepcopy(self.failure_bucket)
         if self.config.buckets.dmpo:
             state["preference_bucket"] = copy.deepcopy(self.preference_bucket)
         return state

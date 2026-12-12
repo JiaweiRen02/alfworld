@@ -63,6 +63,7 @@ class AscentConfig:
     max_grad_norm: float = 1.0
     optimizer_steps: int = 2
     logits_chunk_tokens: int = 32
+    replay: bool = False  # retry failed stream tasks after each primary episode
 
 
 @dataclass
@@ -138,6 +139,10 @@ class Config:
         return self.method in ASCENT_METHODS
 
     @property
+    def uses_failure_bucket(self):
+        return self.method == "ascent-buckets" or self.ascent.replay
+
+    @property
     def uses_icl(self):
         return self.method in ("icl", "ascent-icl")
 
@@ -181,6 +186,10 @@ class Config:
             raise ValueError("action_only currently supports ICL only")
         if self.method not in METHODS:
             raise ValueError("Unknown method")
+        if type(self.ascent.replay) is not bool:
+            raise ValueError("ascent.replay must be a boolean")
+        if self.ascent.replay and self.method != "ascent":
+            raise ValueError("ascent.replay requires method ascent")
         if not isinstance(self.icl_success_only, bool):
             raise ValueError("icl_success_only must be a boolean")
         if not isinstance(self.icl_nothing_happen_only, bool):
