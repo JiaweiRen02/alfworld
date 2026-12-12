@@ -1,0 +1,37 @@
+method: ascent
+deterministic: true
+action_mode: admissible
+output_format: react
+memory_scope: stream
+max_steps: 50
+output_dir: runs/seennopick-ascent-replay-retry3-4b-seed42
+checkpoint_interval: 10
+stream:
+  order: task_blocked
+  seed: 42
+  task_order: [1, 2, 3, 4, 5, 6]
+  data_dir: ~/.cache/alfworld
+  split: valid_seen
+  manifest: configs/manifests/seennopick.task_blocked.seed42.json
+  limit: null
+model:
+  path: /data/jiawei/models/Qwen3.5-4B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024
+ascent:
+  kl_direction: forward
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  learning_rate: 0.00015
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  optimizer_steps: 2
+  logits_chunk_tokens: 32
+  replay: true
+buckets:
+  retry_batch_size: 3
+  max_retries_per_task: 3
