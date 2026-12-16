@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/continual.yaml")
     parser.add_argument("--method", choices=METHODS)
+    parser.add_argument("--num-rollouts", type=int, help="Online GRPO samples per task (default 4)")
     parser.add_argument("--replay", action=argparse.BooleanOptionalAction, default=None,
                         help="Retry previous failures after each ASCENT episode and distill each recovery")
     parser.add_argument("--kl-direction", choices=["forward", "reverse"],
@@ -84,6 +85,10 @@ def main():
         value = getattr(args, name)
         if value is not None:
             setattr(config, name, value)
+    if args.num_rollouts is not None:
+        if config.method != "online-grpo":
+            parser.error("--num-rollouts requires online-grpo")
+        config.grpo.num_rollouts = args.num_rollouts
     for arg, field in (("stream_order", "order"), ("manifest", "manifest"), ("data_dir", "data_dir"),
                        ("seed", "seed"), ("limit", "limit"), ("split", "split")):
         value = getattr(args, arg)

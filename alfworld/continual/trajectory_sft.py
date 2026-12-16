@@ -42,6 +42,9 @@ def build_trajectory(config, episode, render, tokenizer, context_limit, validity
         eos_index = body[-1] + 1
         if eos_index >= len(ids) or ids[eos_index] != eos or offsets[eos_index][0] != end:
             raise ValueError("SFT chat template must end each assistant body with EOS")
+        if (config.method == "new-sft" and "input_token_ids" in step
+                and ids[:body[0]] != step["input_token_ids"]):
+            raise ValueError("SFT training prefix differs from recorded rollout tokens; regenerate with the current template")
         for index in [*body, eos_index]:
             labels[index] = ids[index]
         retained.append(step["step"])

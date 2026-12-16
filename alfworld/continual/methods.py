@@ -1,6 +1,7 @@
 """Methods own retained state and step/episode adaptation policy."""
 import copy
 from .buckets import DMPO_REFERENCE
+from .config import SFT_METHODS
 from .cheatsheet import curator_messages, extract_cheatsheet, reference_message
 from .plan_pruning import cached_teacher_plan, filtered_indices
 from .prompting import action_only_history, initial_message, observation_message, system_message
@@ -187,6 +188,23 @@ class Method:
                          "sampled_task_metadata": [copy.deepcopy(self.success_bucket[k]["relevance"])
                                                    for k in sampled]}
 
+    def observe_group(self, episodes):
+        from .grpo import standardize
+        if (len(episodes) != self.config.grpo.num_rollouts
+                or len({(e.episode_id, e.position) for e in episodes}) != 1):
+            raise ValueError("Expected one complete GRPO group for the same task")
+        rewards = [int(e.outcome["success"]) for e in episodes]
+        advantages = standardize(rewards, self.config.grpo.advantage_eps)
+        before = self.version
+        if any(advantages):
+            result = self.backend.grpo_group(episodes, advantages)
+            self.version += 1
+        else:
+            result = dict(skipped=True, skip_reason="zero_reward_variance", optimizer_steps=0,
+                          loss=None, clip_fraction=None, seconds=0.0)
+        return dict(result, kind="online-grpo", rewards=rewards, advantages=advantages,
+                    version_before=before, version_after=self.version)
+
     def observe_episode(self, episode):
         if self.config.method == "ascent-buckets":
             from .types import Episode
@@ -268,13 +286,13 @@ class Method:
                     "input_tokens": len(generation.input_ids), "output_tokens": len(generation.output_ids),
                     "generation_seconds": generation.seconds, "generation_truncated": generation.truncated,
                     "optimizer_steps": 0}
-        elif self.config.is_distillation or self.config.method in ("success-only-sft", "sft", "sft-negative-ul"):
+        elif self.config.is_distillation or self.config.method in SFT_METHODS:
             if self.config.method not in ("sft", "sft-negative-ul") and not episode.outcome["success"]:
                 return {"kind": "ascent" if self.config.is_ascent else self.config.method,
                         "skipped": True, "skip_reason": "unsuccessful_episode",
                         "optimizer_steps": 0, "seconds": 0.0, "loss": None,
                         "version_before": self.version, "version_after": self.version}
-            result = (self.backend.sft_episode(episode) if self.config.method in ("success-only-sft", "sft", "sft-negative-ul")
+            result = (self.backend.sft_episode(episode) if self.config.method in SFT_METHODS
                       else self.backend.distill_episode(episode))
             result["version_before"] = self.version
             if not result.get("skipped", False):

@@ -18,6 +18,7 @@ def summarize(root, rolling_window=20):
     exported = []
     for i, original in enumerate(rows):
         row = dict(original)
+        row.pop("rollouts", None)
         successes += row["success"]
         window = rows[max(0, i + 1 - rolling_window):i + 1]
         row["cumulative_success_rate"] = successes / (i + 1)
@@ -53,13 +54,29 @@ def summarize(root, rolling_window=20):
               "rolling_window": rolling_window,
               "by_task": by_task,
               "backend": json.loads((root / "model.json").read_text())["backend"]}
+    if rows and "rollouts" in rows[0]:
+        samples = [sample for row in rows for sample in row["rollouts"]]
+        with (root / "rollouts.csv").open("w") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(samples[0]))
+            writer.writeheader()
+            writer.writerows(samples)
+        clips = [r["clip_fraction"] for r in rows if r["clip_fraction"] is not None]
+        result.update(num_rollouts=len(rows[0]["rollouts"]), total_rollouts=len(samples),
+                      rollout_success_rate=sum(r["success"] for r in samples) / len(samples),
+                      pass_at_k=sum(r["pass_at_k"] for r in rows) / len(rows),
+                      update_rate=sum(r["updated"] for r in rows) / len(rows),
+                      all_success_rate=sum(r["rollout_success_rate"] == 1 for r in rows) / len(rows),
+                      all_failure_rate=sum(not r["pass_at_k"] for r in rows) / len(rows),
+                      total_environment_calls=sum(r["environment_calls"] for r in samples),
+                      clip_fraction=sum(clips) / len(clips) if clips else None)
+    if rows and "optimizer_steps" in rows[0]:
+        result.update(optimizer_steps=sum(r["optimizer_steps"] for r in rows),
+                      training_seconds=sum(r["training_seconds"] for r in rows))
     if any("negative_feedback_count" in row for row in rows):
         negatives = sum(row.get("negative_feedback_count", 0) for row in rows)
         calls = sum(row["environment_calls"] for row in rows)
         result.update(negative_feedback_count=negatives,
-                      negative_feedback_rate=negatives / calls if calls else None,
-                      optimizer_steps=sum(row.get("optimizer_steps", 0) for row in rows),
-                      training_seconds=sum(row["training_seconds"] for row in rows))
+                      negative_feedback_rate=negatives / calls if calls else None)
     if any("retests" in row for row in rows):
         retries = [retry for row in rows for retry in row["retests"]]
         solved = {row["position"] for row in rows if row["success"]}

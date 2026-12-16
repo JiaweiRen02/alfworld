@@ -7,7 +7,9 @@ import yaml
 
 NTP_METHODS = ("history-ntp", "history-ntp-assistant", "history-ntp-assistant-success")
 ASCENT_METHODS = ("ascent", "ascent-icl", "ascent-buckets")
-METHODS = ("memoryless", "icl", "dc-cumulative", *NTP_METHODS, *ASCENT_METHODS, "tt-opsd", "success-only-sft", "sft", "sft-negative-ul", "negative-ul", "projected-kl")
+SFT_METHODS = ("success-only-sft", "sft", "new-sft", "sft-negative-ul")
+METHODS = ("memoryless", "icl", "dc-cumulative", *NTP_METHODS, *ASCENT_METHODS, "tt-opsd",
+           *SFT_METHODS, "negative-ul", "projected-kl", "online-grpo")
 STREAM_SPLITS = ("valid_seen", "valid_unseen", "valid_seen_unseen", "valid_heat_place", "heat_place_200")
 
 
@@ -91,6 +93,18 @@ class SFTConfig:
 
 
 @dataclass
+class GRPOConfig:
+    num_rollouts: int = 4
+    temperature: float = 1.0
+    clip_epsilon: float = 0.2
+    optimizer_steps: int = 2
+    advantage_eps: float = 1e-8
+    turn_batch_size: int = 2
+    turn_batch_tokens: int = 8192
+    logits_chunk_tokens: int = 32
+
+
+@dataclass
 class ProjectedKLConfig:
     optimizer_steps: int = 2
 
@@ -119,12 +133,13 @@ class Config:
     ascent: AscentConfig = field(default_factory=AscentConfig)  # shared by ASCENT and TT-OPSD
     buckets: BucketConfig = field(default_factory=BucketConfig)
     sft: SFTConfig = field(default_factory=SFTConfig)
-
+    grpo: GRPOConfig = field(default_factory=GRPOConfig)
     projected_kl: ProjectedKLConfig = field(default_factory=ProjectedKLConfig)
 
     @property
     def trains_parameters(self):
-        return self.is_ntp or self.is_distillation or self.method in ("success-only-sft", "sft", "sft-negative-ul", "negative-ul", "projected-kl")
+        return self.is_ntp or self.is_distillation or self.method in (
+            *SFT_METHODS, "online-grpo", "negative-ul", "projected-kl")
 
     @property
     def is_tt_opsd(self):
@@ -228,6 +243,20 @@ class Config:
                 or not isinstance(self.training.lambda_neg, (int, float))
                 or not math.isfinite(self.training.lambda_neg) or self.training.lambda_neg < 0):
             raise ValueError("training.lambda_neg must be finite and nonnegative")
+        if self.method == "online-grpo":
+            if self.training.dropout != 0:
+                raise ValueError("Online GRPO requires dropout=0")
+            for name in ("num_rollouts", "optimizer_steps", "turn_batch_size", "turn_batch_tokens", "logits_chunk_tokens"):
+                value = getattr(self.grpo, name)
+                minimum = 2 if name == "num_rollouts" else 1
+                if type(value) is not int or value < minimum:
+                    raise ValueError(f"grpo.{name} must be an integer >= {minimum}")
+            for name in ("temperature", "clip_epsilon", "advantage_eps"):
+                value = getattr(self.grpo, name)
+                if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                    raise ValueError(f"grpo.{name} must be finite and positive")
+            if self.grpo.clip_epsilon >= 1:
+                raise ValueError("grpo.clip_epsilon must be < 1")
         steps = self.projected_kl.optimizer_steps
         if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
             raise ValueError("projected_kl.optimizer_steps must be a positive integer")
@@ -333,6 +362,8 @@ class Config:
 
 def load_config(path):
     values = yaml.safe_load(Path(path).read_text()) or {}
-    for name, cls in (("stream", StreamConfig), ("model", ModelConfig), ("training", TrainingConfig), ("ascent", AscentConfig), ("sft", SFTConfig), ("buckets", BucketConfig), ("projected_kl", ProjectedKLConfig)):
+    for name, cls in (("stream", StreamConfig), ("model", ModelConfig), ("training", TrainingConfig),
+                      ("ascent", AscentConfig), ("sft", SFTConfig), ("buckets", BucketConfig),
+                      ("grpo", GRPOConfig), ("projected_kl", ProjectedKLConfig)):
         values[name] = cls(**values.get(name, {}))
     return Config(**values)

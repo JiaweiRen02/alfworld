@@ -1,0 +1,32 @@
+method: new-sft
+deterministic: true
+action_mode: admissible
+output_format: react
+memory_scope: stream
+max_steps: 50
+output_dir: runs/unseennopick-new-sft-9b-seed42
+checkpoint_interval: 10
+stream:
+  order: task_blocked
+  seed: 42
+  data_dir: ~/.cache/alfworld
+  split: valid_unseen
+  manifest: configs/manifests/unseennopick.task_blocked.seed42.json
+model:
+  path: /data/jiawei/models/Qwen3.5-9B
+  device: cuda:0
+  backend: hf
+  max_input_tokens: 65536
+  context_overflow: truncate_oldest
+  max_new_tokens: 1024
+training:
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  learning_rate: 1.0e-5
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+sft:
+  max_seq_tokens: 65536
+  optimizer_steps: 2
+  logits_chunk_tokens: 32

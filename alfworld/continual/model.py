@@ -7,6 +7,7 @@ from .types import Generation
 from .negative_ul import NegativeULTrainer, build_sample, candidates_for
 from .projected_kl import ProjectedKLTrainer
 from .training import NTPTrainer
+from .grpo import GRPOTrainer
 from .ascent import AscentTrainer, AscentReplayBuffer, success_record, current_episode_training_steps
 from .tt_opsd import turn_records
 from .sft import SFTTrainer, build_samples
@@ -141,11 +142,12 @@ class HFBackend:
             if not self.target_modules:
                 raise RuntimeError("LoRA matched no modules")
             self.trainer = (AscentTrainer(self.model, training) if config.is_distillation
+                            else GRPOTrainer(self.model, training, config.grpo) if config.method == "online-grpo"
                             else ProjectedKLTrainer(self.model, training, config.projected_kl) if config.method == "projected-kl"
                             else NegativeULTrainer(self.model, training) if config.method == "negative-ul"
                             else JointTrainer(self.model, training, config.sft) if config.method == "sft-negative-ul"
                             else TrajectorySFTTrainer(self.model, training, config.sft)
-                            if config.method == "sft"
+                            if config.method in ("new-sft", "sft")
                             else SFTTrainer(self.model, training, config.sft,
                                             self.tokenizer.pad_token_id or self.tokenizer.eos_token_id)
                             if config.method == "success-only-sft"
@@ -165,6 +167,17 @@ class HFBackend:
         text = self.tokenizer.apply_chat_template(
             protected, tokenize=False, add_generation_prompt=generation, enable_thinking=False,
         )
+        if getattr(getattr(self, "config", None), "method", None) == "new-sft":
+            # Qwen omits the empty think block for historical assistant turns,
+            # but includes it in the generation prompt. Whole-trajectory SFT must
+            # see the same prefix at EVERY response, including previous turns.
+            # Modify protected template text only, never user/assistant bodies.
+            header = "<|im_start|>assistant\n"
+            for message in protected:
+                if message["role"] == "assistant":
+                    marker = message["content"]
+                    text = text.replace(header + marker,
+                                        header + "<think>\n\n</think>\n\n" + marker)
         # Replace in one pass so text inside a body can never trigger a second replacement.
         import re
         pattern = "|".join(re.escape(marker) for marker in replacements)
@@ -227,9 +240,13 @@ class HFBackend:
         inputs = torch.tensor([[pad] * (width - len(ids)) + ids for _, _, ids, _ in prepared], device=device)
         mask = torch.tensor([[0] * (width - len(ids)) + [1] * len(ids) for _, _, ids, _ in prepared], device=device)
         start = time.perf_counter()
+        sampling = {"do_sample": False}
+        if self.config.method == "online-grpo":
+            sampling.update(do_sample=True, temperature=self.config.grpo.temperature,
+                            top_k=0, top_p=1.0, repetition_penalty=1.0)
         with torch.inference_mode():
             output = self.model.generate(
-                input_ids=inputs, attention_mask=mask, max_new_tokens=budget, do_sample=False,
+                input_ids=inputs, attention_mask=mask, max_new_tokens=budget, **sampling,
                 use_cache=True, eos_token_id=eos, pad_token_id=pad,
             )
         rows = output[:, width:].tolist()
@@ -285,8 +302,11 @@ class HFBackend:
                       loss_scope="assistant" if self.config.assistant_only else "full")
         return result
 
+    def grpo_group(self, episodes, advantages):
+        return self.trainer.train_group(episodes, advantages)
+
     def sft_episode(self, episode):
-        if self.config.method in ("sft", "sft-negative-ul") and any(
+        if self.config.method in ("new-sft", "sft", "sft-negative-ul") and any(
                 s.get("input_truncation", {}).get("dropped_messages", 0)
                 or s.get("input_truncation", {}).get("truncated_content_tokens", 0)
                 for s in episode.steps):
@@ -300,12 +320,12 @@ class HFBackend:
             sample = build_joint_sample(self.config, episode, self._render, self.tokenizer,
                                         architecture.max_position_embeddings)
             return {"kind": self.config.method, **self.trainer.train_joint(sample), **sample}
-        if self.config.method == "sft":
+        if self.config.method in ("new-sft", "sft"):
             architecture = getattr(self.model.config, "text_config", self.model.config)
             sample = build_trajectory(self.config, episode, self._render, self.tokenizer,
                                       architecture.max_position_embeddings)
             result = self.trainer.train_trajectory(sample)
-            result.update(kind="sft", trajectory=sample,
+            result.update(kind=self.config.method, trajectory=sample,
                           loss_scope="valid_response_tokens_including_eos",
                           loss_reduction="mean_over_valid_tokens")
             return result
@@ -453,6 +473,11 @@ class MockBackend:
         self.updates += 1
         return {"mock": True, "optimizer_steps": 0, "training_text": json.dumps(messages), "loss": None}
 
+    def grpo_group(self, episodes, advantages):
+        self.updates += self.config.grpo.optimizer_steps
+        return dict(mock=True, skipped=False, optimizer_steps=0, loss=None,
+                    simulated_optimizer_steps=self.config.grpo.optimizer_steps, clip_fraction=None)
+
     def sft_episode(self, episode):
         if self.config.method == "sft-negative-ul":
             negatives, stats = unique_negatives(episode.steps)
@@ -465,7 +490,7 @@ class MockBackend:
                     "skipped": not active, "retained_steps": retained, **stats,
                     "trainable_negative_count": count, "loss": None, "pos_loss": None, "neg_loss": None}
         from .sft import interaction_error
-        if self.config.method == "sft":
+        if self.config.method in ("new-sft", "sft"):
             retained, rejected = [], []
             for step in episode.steps:
                 error = interaction_error(step)
@@ -475,7 +500,7 @@ class MockBackend:
                     retained.append(step["step"])
             if retained:
                 self.updates += self.config.sft.optimizer_steps
-            return {"kind": "sft", "mock": True, "optimizer_steps": 0,
+            return {"kind": self.config.method, "mock": True, "optimizer_steps": 0,
                     "simulated_optimizer_steps": self.config.sft.optimizer_steps if retained else 0,
                     "skipped": not bool(retained), "skip_reason": None if retained else "no_valid_targets",
                     "retained_steps": retained, "rejected": rejected, "loss": None}

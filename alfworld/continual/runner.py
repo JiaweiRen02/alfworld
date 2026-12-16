@@ -91,7 +91,8 @@ def metadata(split="valid_seen", method=None):
                          else f"{split}_streaming_adaptation"),
             "ascent_icl_training_context": "current_episode_v1",
             "success_only_sft_context": "full_episode_v2",
-            "action_negative_feedback": "admissible_changed_observation_v2"}
+            "action_negative_feedback": "admissible_changed_observation_v2",
+            "trajectory_sft_prefix": "qwen_empty_think_all_turns_v2"}
 
 
 def episode_turns(config, entry, position, method, log, env_factory):
@@ -178,9 +179,11 @@ def episode_turns(config, entry, position, method, log, env_factory):
                 record[key] = update
                 log.append({"event": key, "step": step, **update})
             # Preserve both conditioning prefixes and exact generated response tokens.
-            episode.steps.append({k: v for k, v in record.items() if k not in
-                                  (("messages", "prompt", "training_messages", "training_prompt") if config.is_distillation or config.method in ("sft", "sft-negative-ul", "negative-ul", "projected-kl") else
-                                   ("messages", "prompt", "input_token_ids", "output_token_ids"))})
+            preserve_tokens = config.is_distillation or config.method in (
+                "new-sft", "online-grpo", "sft", "sft-negative-ul", "negative-ul", "projected-kl")
+            omitted = ("training_messages", "training_prompt") if preserve_tokens else (
+                "input_token_ids", "output_token_ids")
+            episode.steps.append({k: v for k, v in record.items() if k not in ("messages", "prompt", *omitted)})
             if done or success:
                 break
         episode.outcome = {"success": success, "end_reason": end_reason, "score": score,
@@ -213,6 +216,35 @@ def drive_episodes(rollouts, generate):
 def run_episode(config, entry, position, method, log, env_factory=TextEnvironment):
     with closing(episode_turns(config, entry, position, method, log, env_factory)) as rollout:
         return drive_episodes([rollout], lambda requests: [method.backend.generate(requests[0])])[0]
+
+
+def run_group(config, entry, index, method, log, root, env_factory):
+    # Keep the first sample at the usual path for existing trace readers.
+    logs = [log]
+    started = time.perf_counter()
+    with ExitStack() as stack:
+        for i in range(1, config.grpo.num_rollouts):
+            child = AttemptLog(log.path / "rollouts", i)
+            stack.callback(child.close)
+            logs.append(child)
+        streams = [stack.enter_context(closing(episode_turns(config, entry, index, method, item, env_factory)))
+                   for item in logs]
+        episodes = drive_episodes(streams, method.backend.generate_batch)
+    elapsed = time.perf_counter() - started
+    update = method.observe_group(episodes)
+    rows = [dict(e.outcome, position=index, episode_id=e.episode_id, task_type=e.task_type,
+                 rollout_index=i, attempt_dir=str(item.path.relative_to(root)),
+                 model_version=update["version_before"], reward=update["rewards"][i],
+                 advantage=update["advantages"][i],
+                 input_tokens=sum(s["input_tokens"] for s in e.steps),
+                 output_tokens=sum(s["output_tokens"] for s in e.steps))
+            for i, (item, e) in enumerate(zip(logs, episodes))]
+    return episodes[0], update, dict(rollouts=rows, group_seconds=elapsed,
+                                    rollout_success_rate=sum(update["rewards"]) / len(rows),
+                                    pass_at_k=any(update["rewards"]),
+                                    total_environment_calls=sum(r["environment_calls"] for r in rows),
+                                    clip_fraction=update["clip_fraction"],
+                                    updated=not update["skipped"])
 
 
 def run_retests(config, index, positions, method, log, root, env_factory):
@@ -289,7 +321,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             saved_config["model"].setdefault("gpu_memory_gib", [])
             saved_config["model"].setdefault("context_overflow", "error")
             from dataclasses import asdict
-            from .config import AscentConfig, SFTConfig, ProjectedKLConfig, BucketConfig
+            from .config import AscentConfig, GRPOConfig, SFTConfig, ProjectedKLConfig, BucketConfig
             saved_config.setdefault("buckets", asdict(BucketConfig()))
             saved_config["buckets"].setdefault("max_retries_per_task", None)
             saved_config["buckets"].setdefault("success_sampling", "random")
@@ -308,6 +340,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             # Microbatch placement is recorded per invocation; checkpoints contain full optimizer steps.
             for key in ("turn_batch_size", "turn_batch_tokens"):
                 saved_config["ascent"][key] = getattr(config.ascent, key)
+            saved_config.setdefault("grpo", asdict(GRPOConfig()))
             saved_config.setdefault("sft", asdict(SFTConfig()))
             saved_config["sft"].setdefault("updates_per_batch", 1)
             saved_config["training"].setdefault("negative_ul_steps", 1)
@@ -342,6 +375,9 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
             if (config.method in ("negative-ul", "projected-kl")
                     and saved_metadata.get("action_negative_feedback") != "admissible_changed_observation_v2"):
                 raise ValueError("Negative feedback definition changed; start a new run instead of resuming a legacy checkpoint")
+            if (config.method == "new-sft"
+                    and saved_metadata.get("trajectory_sft_prefix") != "qwen_empty_think_all_turns_v2"):
+                raise ValueError("SFT prefix changed; start a new run instead of resuming a legacy checkpoint")
             if (config.method == "ascent-icl"
                     and saved_metadata.get("ascent_icl_training_context") != "current_episode_v1"):
                 raise ValueError("ASCENT+ICL training context changed; start a new run instead of resuming a legacy checkpoint")
@@ -428,17 +464,21 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                                 "memory_reset": reset, "model_version": method.version,
                                 "success_bucket_size": len(method.success_bucket),
                                 "failure_bucket_size": len(method.failure_bucket)})
-                episode = run_episode(config, entries[index], index, method, log, env_factory)
-                # Evaluation is complete before any adaptation takes place.
-                if config.method == "dc-cumulative":
-                    write_json(log.path / "curator_request.json", {
-                        "messages": curator_messages(method.cheatsheet, episode, config.cheatsheet_max_new_tokens),
-                        "max_new_tokens": config.cheatsheet_max_new_tokens,
-                        "cheatsheet_version": method.cheatsheet_version,
-                    })
-                if config.uses_failure_bucket:
-                    method.retain_bucket_episode(episode, entries[index], str(log.path.relative_to(root)))
-                update = method.observe_episode(episode)
+                group_stats = {}
+                if config.method == "online-grpo":
+                    episode, update, group_stats = run_group(
+                        config, entries[index], index, method, log, root, env_factory)
+                else:
+                    episode = run_episode(config, entries[index], index, method, log, env_factory)
+                    if config.method == "dc-cumulative":
+                        write_json(log.path / "curator_request.json", {
+                            "messages": curator_messages(method.cheatsheet, episode, config.cheatsheet_max_new_tokens),
+                            "max_new_tokens": config.cheatsheet_max_new_tokens,
+                            "cheatsheet_version": method.cheatsheet_version,
+                        })
+                    if config.uses_failure_bucket:
+                        method.retain_bucket_episode(episode, entries[index], str(log.path.relative_to(root)))
+                    update = method.observe_episode(episode)
                 if update is not None:
                     write_json(log.path / "update.json", update)
                 retries = []
@@ -465,6 +505,8 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                            "reasoning_characters": sum(len(s["reasoning"] or "") for s in episode.steps),
                            "generation_seconds": sum(s["generation_seconds"] for s in episode.steps),
                            "training_seconds": update.get("seconds", 0.0) if update else 0.0}
+                if config.method in ("online-grpo", "new-sft"):
+                    summary.update(group_stats, optimizer_steps=update["optimizer_steps"], loss=update["loss"])
                 if config.buckets.dmpo:
                     summary.update(preference_bucket_size=len(method.preference_bucket),
                                    dmpo_optimizer_steps=dmpo["optimizer_steps"] if dmpo else 0,

@@ -8,7 +8,7 @@
 HF 后端在模型加载前固定 Python、NumPy、PyTorch 随机种子，并启用
 `torch.use_deterministic_algorithms(True, warn_only=False)`，设置
 `CUBLAS_WORKSPACE_CONFIG=:4096:8`、`cudnn.benchmark=False` 和
-`cudnn.deterministic=True`。推理仍使用 `do_sample=False`。遇到 PyTorch 已知的
+`cudnn.deterministic=True`。除 Online GRPO 使用随机采样外，推理使用 `do_sample=False`。遇到 PyTorch 已知的
 无确定性实现的算子会报错；这些设置可能降低速度，且不保证跨硬件、软件版本、
 GPU 分片方式或第三方自定义 kernel 的逐位复现。旧进程需要重新启动才会生效；
 比较重复实验应从同一初始模型开始，而不是从旧实验的中间 checkpoint 开始。
@@ -131,6 +131,8 @@ python -m alfworld.continual --config configs/continual-heat-place-200.yaml \
 | `ascent` | 当前局完整历史 | 仅成功 episode，冻结基座 teacher 提供 hindsight 分布，更新 LoRA |
 | `ascent-icl` | 最近 K−1 局 + 当前局完整历史 | 仅成功 episode 执行 ASCENT 更新；成功和失败局都保留到上下文窗口 |
 | `tt-opsd` | 当前局完整历史 | 仅成功 episode，teacher 逐轮接收任务、该轮回复及返回观察，更新 LoRA |
+| `new-sft` | 当前局完整历史 | 只对成功局做整轨迹 SFT，屏蔽无效回复 |
+| `online-grpo` | 每条 rollout 的局内历史 | 每题默认采样 4 次，按终局成功信号做组内相对策略优化 |
 | `sft` | 当前局完整历史 | 成功和失败局均以整条轨迹训练，屏蔽无效回复，默认更新 LoRA 两次 |
 
 `window_episodes` 默认 4，**包含当前局**；K=1 的 ICL 与 memoryless 输入一致。
@@ -579,6 +581,46 @@ NTP 更新也是模拟的。真正的参数更新由小型 Qwen3.5 测试验证�
 模块职责：`stream/environment` 管理任务与环境；`prompting/types` 管理 ReAct 和轨迹；
 `methods` 管理跨局状态；`model/training` 管理生成和 NTP；`runner` 调度；
 `logging/analysis` 负责可恢复日志和离线指标。所有代码在 `alfworld/continual/`。
+
+## UnseenNoPick 上的 New-SFT 和 Online GRPO
+
+两个方法都按 seed 42 的固定顺序访问 110 个任务。每局最多 50 步，按任务类别分块，
+跨类别保留 LoRA 和 AdamW 状态。下面两条命令分别启动 4B 实验。
+将配置文件名中的 `4b` 改为 `9b` 可运行对应的 Qwen3.5-9B 预设。
+
+```bash
+.venv/bin/python -m alfworld.continual --config configs/continual-unseennopick-new-sft-4b-seed42.yaml
+.venv/bin/python -m alfworld.continual --config configs/continual-unseennopick-online-grpo-4b-seed42.yaml
+```
+
+### New-SFT
+
+`new-sft` 每题 greedy 运行一次。成功后复用整轨迹 SFT 的交错 mask，
+对全部有效回复的 reasoning、action 和 EOS 按 token 等权计算 loss。
+无效回复保留在上下文中。失败、无有效目标或推理前缀曾被截断时跳过更新。
+默认对同一条完整序列更新两次。训练前检查 Qwen 历史回复的模板与推理前缀一致。
+
+### Online GRPO / TTRL
+
+`online-grpo` 为同一题建立独立环境，使用相同环境 seed 和同一版本的策略，
+同步推进尚未结束的轨迹。默认每题采样 4 次，共 440 条轨迹。
+可用 `grpo.num_rollouts` 或 `--num-rollouts` 修改组大小，最小为 2。
+默认 temperature 为 1.0，关闭 top-k 和 top-p 截断。组内每条轨迹独立采样。
+模型只看到本局历史。采样期间参数固定，整组结束后才更新。
+
+环境最终成功记 1，其他结果记 0。每条轨迹使用
+`(reward - mean) / (population_std + 1e-8)` 作为所有回复 token 的优势。
+全成功或全失败时跳过更新，模型版本和优化器状态保持不变。
+混合组按每轮实际输入和生成 token 计算旧策略 log-prob，两个更新步骤共享旧值。
+使用 token 级 clipped GRPO，默认 epsilon 为 0.2，无 reference KL。
+每条轨迹内部按生成 token 平均，再对轨迹等权平均。包含无效动作、格式错误回复和
+实际生成的 EOS。环境反馈与提示词只作为条件。按轮次分批累积梯度，每步覆盖全组。
+
+- `episodes.csv` 每题一行，`success_rate` 按第一条采样轨迹统计。与 greedy 方法对比时需注明解码策略不同。
+- `rollouts.csv` 逐条记录任务位置、组内索引、模型版本、reward、advantage、交互成本和轨迹目录。
+- `summary.json` 另报 `rollout_success_rate`（全部采样的平均成功率）和 `pass_at_k`（至少一次成功的任务比例，默认 pass@4），以及更新率、全成功率、全失败率、总环境调用数和更新组平均 `clip_fraction`。
+- `update.json` 保存每组奖励、优势及跳过原因或各步 loss、梯度范数与裁剪统计。
+- 默认每 10 题和流结束时保存 checkpoint。用原命令追加 `--resume` 从最近已提交的完整任务边界恢复。中断时尚未提交的组会重新采样，旧尝试保留在 traces 中，不计入成绩。
 
 ## 整轨迹 SFT：交错 mask，每局更新两次
 

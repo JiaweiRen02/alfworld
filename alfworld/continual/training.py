@@ -76,3 +76,53 @@ class NTPTrainer:
         import copy
         self.optimizer.load_state_dict(copy.deepcopy(state["optimizer"]))
         self.steps = state["steps"]
+
+
+class TurnTrainer(NTPTrainer):
+    """Score generated tokens in length-batched complete causal contexts."""
+
+    def _response_hidden(self, ids, response_length):
+        import torch
+        device = next(self.model.parameters()).device
+        inputs = torch.tensor([ids], device=device)
+        # Bypass only the LM head, not the LoRA-instrumented decoder modules.
+        decoder = self.model.get_base_model().model
+        hidden = decoder(input_ids=inputs, attention_mask=torch.ones_like(inputs),
+                         use_cache=False, return_dict=True).last_hidden_state
+        # Input is prompt + response[:-1]. The last L states predict all L tokens.
+        # Only transfer response states to the output-head device. Tensor.to keeps
+        # the student's gradient path across devices and checkpoint recomputation.
+        head_device = self.model.get_base_model().get_output_embeddings().weight.device
+        return hidden[:, -response_length:, :].to(head_device)
+
+    def turn_batches(self, lengths):
+        """Group similar lengths while bounding padded decoder activations."""
+        if self.config.turn_batch_size == 1:
+            yield from ([i] for i in range(len(lengths)))
+            return
+        batch = []
+        for index in sorted(range(len(lengths)), key=lengths.__getitem__):
+            if batch and (len(batch) >= self.config.turn_batch_size or
+                          (len(batch) + 1) * lengths[index] > self.config.turn_batch_tokens):
+                yield batch
+                batch = []
+            batch.append(index)
+        if batch:
+            yield batch
+
+    def response_batch(self, prefixes, lengths):
+        """Right pad causal inputs; take each row's original response positions."""
+        import torch
+        if len(prefixes) == 1:
+            return [self._response_hidden(prefixes[0], lengths[0])[0]]
+        width = max(map(len, prefixes))
+        device = next(self.model.parameters()).device
+        ids = torch.tensor([row + [0] * (width - len(row)) for row in prefixes], device=device)
+        # Real tokens precede padding. Causality prevents the padding from
+        # influencing any selected state (including in the recurrent layers).
+        decoder = self.model.get_base_model().model
+        hidden = decoder(input_ids=ids, attention_mask=torch.ones_like(ids),
+                         use_cache=False, return_dict=True).last_hidden_state
+        head_device = self.model.get_base_model().get_output_embeddings().weight.device
+        return [hidden[i, len(row) - length:len(row)].to(head_device)
+                for i, (row, length) in enumerate(zip(prefixes, lengths))]
