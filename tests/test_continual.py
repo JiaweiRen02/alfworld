@@ -200,7 +200,7 @@ class ProtocolTests(unittest.TestCase):
         result = run(self.config, resume=True, backend_factory=MockBackend, env_factory=FakeEnv)
         self.assertEqual(result["episodes"], 2)
         self.config.method = "history-ntp"
-        with self.assertRaisesRegex(ValueError, "inference methods, ASCENT and TT-OPSD only"):
+        with self.assertRaisesRegex(ValueError, "inference and distillation methods only"):
             self.config.validate()
 
     def setUp(self):

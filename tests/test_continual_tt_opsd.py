@@ -18,12 +18,12 @@ def local_episode():
     return e
 
 
-def tiny_backend():
+def tiny_backend(config=None):
     import torch
     from transformers import Qwen3_5TextConfig, Qwen3_5ForCausalLM
     torch.set_num_threads(2)
     torch.manual_seed(42)
-    config = Config(method="tt-opsd")
+    config = config or Config(method="tt-opsd")
     config.model.device = "cpu"
     config.ascent.logits_chunk_tokens = 1
     architecture = Qwen3_5TextConfig(

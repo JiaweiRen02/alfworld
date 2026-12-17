@@ -4,6 +4,7 @@ ASCENT keeps its rollout prefix; ASCENT+ICL supplies a current-episode-only pref
 Generated response tokens are immutable. Only the teacher receives hindsight.
 This backend targets Qwen3_5ForCausalLM, as does the continual HF backend.
 """
+from contextlib import nullcontext
 import copy
 import math
 import random
@@ -105,8 +106,9 @@ class AscentTrainer(TurnTrainer):
     backward instead of retained for the entire response. No prefix is cut.
     """
 
-    def __init__(self, model, config):
+    def __init__(self, model, config, *, current_policy_teacher=False):
         super().__init__(model, config)
+        self.current_policy_teacher = current_policy_teacher
         self.replay = AscentReplayBuffer(config.replay_buffer_size)
 
     def state_dict(self):
@@ -132,7 +134,9 @@ class AscentTrainer(TurnTrainer):
 
         lengths = [length for _, _, length, _ in turns]
         self.model.eval()
-        with self.model.disable_adapter(), torch.no_grad():
+        # SDPO re-evaluates the current policy with feedback on every optimizer step.
+        adapter_context = nullcontext() if self.current_policy_teacher else self.model.disable_adapter()
+        with adapter_context, torch.no_grad():
             teachers = self.response_batch([z + ids for _, ids, _, z in turns], lengths)
         # Backward and checkpoint recomputation must use the active student adapter.
         self.model.train()

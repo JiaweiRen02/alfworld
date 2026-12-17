@@ -10,6 +10,7 @@ from .training import NTPTrainer
 from .grpo import GRPOTrainer
 from .ascent import AscentTrainer, AscentReplayBuffer, success_record, current_episode_training_steps
 from .tt_opsd import turn_records
+from .sdpo import distill_sdpo, teacher_records as sdpo_records
 from .sft import SFTTrainer, build_samples
 from .sft_negative_ul import JointTrainer, build_joint_sample, positive_error, unique_negatives
 from .trajectory_sft import TrajectorySFTTrainer, build_trajectory
@@ -133,7 +134,7 @@ class HFBackend:
             self.model = get_peft_model(model, LoraConfig(
                 task_type="CAUSAL_LM", r=training.rank,
                 lora_alpha=training.alpha, lora_dropout=training.dropout,
-                target_modules=(["down_proj"] if config.is_distillation else
+                target_modules=(["down_proj"] if config.is_ascent or config.is_tt_opsd else
                                 ["gate_proj", "up_proj", "down_proj"]
                                 if config.method in ("negative-ul", "projected-kl") else "all-linear"),
                 exclude_modules=["lm_head"], bias="none",
@@ -141,7 +142,8 @@ class HFBackend:
             self.target_modules = [name for name, module in self.model.named_modules() if hasattr(module, "lora_A")]
             if not self.target_modules:
                 raise RuntimeError("LoRA matched no modules")
-            self.trainer = (AscentTrainer(self.model, training) if config.is_distillation
+            self.trainer = (AscentTrainer(self.model, training, current_policy_teacher=config.method == "sdpo")
+                            if config.is_distillation
                             else GRPOTrainer(self.model, training, config.grpo) if config.method == "online-grpo"
                             else ProjectedKLTrainer(self.model, training, config.projected_kl) if config.method == "projected-kl"
                             else NegativeULTrainer(self.model, training) if config.method == "negative-ul"
@@ -353,10 +355,12 @@ class HFBackend:
         return result
 
     def distill_episode(self, episode):
-        if not self.config.is_distillation or not episode.outcome.get("success"):
-            raise ValueError("Distillation requires a verified successful episode")
         architecture = getattr(self.model.config, "text_config", self.model.config)
-        if self.config.is_tt_opsd:
+        if self.config.method == "sdpo":
+            result = distill_sdpo(episode, self.tokenizer, self.trainer, architecture.max_position_embeddings)
+        elif not self.config.is_distillation or not episode.outcome.get("success"):
+            raise ValueError("Distillation requires a verified successful episode")
+        elif self.config.is_tt_opsd:
             records = turn_records(episode)
             for record in records:
                 record["teacher_token_ids"] = self.tokenizer.encode(
@@ -526,6 +530,12 @@ class MockBackend:
                 "loss_reduction": "mean_of_episode_turn_token_means"}
 
     def distill_episode(self, episode):
+        if self.config.method == "sdpo":
+            skipped = not any(s["output_token_ids"] for s in episode.steps)
+            steps = 0 if skipped else self.config.ascent.optimizer_steps
+            self.updates += steps
+            return dict(kind="sdpo", mock=True, skipped=skipped, seconds=0.0, loss=None,
+                        optimizer_steps=0, simulated_optimizer_steps=steps, teacher_records=sdpo_records(episode))
         if not self.config.is_distillation or not episode.outcome.get("success"):
             raise ValueError("Distillation requires a verified successful episode")
         if self.config.is_tt_opsd:

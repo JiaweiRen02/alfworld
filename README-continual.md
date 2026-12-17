@@ -34,7 +34,7 @@ uv run --locked --extra continual python -m alfworld.continual \
 这只是最低检查，不代表长上下文或训练的显存保证；完整实验建议使用空闲 H100 80GB。
 默认超长输入按下文规则删除最旧历史并记录截断；显存不足、模型加载不完整时直接报错，不静默量化。
 
-推理方法及 `ascent`/`ascent-icl`/`tt-opsd` 支持跨 GPU 按连续 decoder 层分配（不是张量并行，也不保证加速）。例如
+推理方法及 `ascent`/`ascent-icl`/`tt-opsd`/`sdpo` 支持跨 GPU 按连续 decoder 层分配（不是张量并行，也不保证加速）。例如
 `--devices cuda:0 cuda:1 --gpu-memory-gib 32 24`，或在 `model.devices` 和
 `model.gpu_memory_gib` 中填写对应列表。设备编号相对于 `CUDA_VISIBLE_DEVICES`；
 模型的输入设备须为列表第一项。每卡实际分配上限取配置值与当时空闲显存减 3 GiB 的较小值。
@@ -42,7 +42,7 @@ uv run --locked --extra continual python -m alfworld.continual \
 模型层拆分可减少每卡权重和缓存，但单层长输入的临时张量仍可能导致 OOM，
 因此不能仅凭卡数保证目标上下文长度可运行。
 
-推理、ASCENT 和 TT-OPSD 恢复时允许更改上述 GPU 布局，任务、窗口、解码和训练配置仍必须一致。
+推理、ASCENT、TT-OPSD 和 SDPO 恢复时允许更改上述 GPU 布局，任务、窗口、解码和训练配置仍必须一致。
 每次启动的 `invocation.json` 和 `placement.json` 记录有效配置和实际层分布；
 旧的单卡 checkpoint 仍可恢复，多卡运行也保存各设备 RNG 状态。
 
@@ -132,6 +132,7 @@ python -m alfworld.continual --config configs/continual-heat-place-200.yaml \
 | `ascent-icl` | 最近 K−1 局 + 当前局完整历史 | 仅成功 episode 执行 ASCENT 更新；成功和失败局都保留到上下文窗口 |
 | `tt-opsd` | 当前局完整历史 | 仅成功 episode，teacher 逐轮接收任务、该轮回复及返回观察，更新 LoRA |
 | `new-sft` | 当前局完整历史 | 只对成功局做整轨迹 SFT，屏蔽无效回复 |
+| `sdpo` | 当前局完整历史 | 每题 greedy 一次，成功用本局解答，失败用逐轮反馈，当前策略自蒸馏 |
 | `online-grpo` | 每条 rollout 的局内历史 | 每题默认采样 4 次，按终局成功信号做组内相对策略优化 |
 | `sft` | 当前局完整历史 | 成功和失败局均以整条轨迹训练，屏蔽无效回复，默认更新 LoRA 两次 |
 
@@ -582,14 +583,15 @@ NTP 更新也是模拟的。真正的参数更新由小型 Qwen3.5 测试验证�
 `methods` 管理跨局状态；`model/training` 管理生成和 NTP；`runner` 调度；
 `logging/analysis` 负责可恢复日志和离线指标。所有代码在 `alfworld/continual/`。
 
-## UnseenNoPick 上的 New-SFT 和 Online GRPO
+## UnseenNoPick 上的 New-SFT、SDPO 和 Online GRPO
 
-两个方法都按 seed 42 的固定顺序访问 110 个任务。每局最多 50 步，按任务类别分块，
-跨类别保留 LoRA 和 AdamW 状态。下面两条命令分别启动 4B 实验。
+三个方法都按 seed 42 的固定顺序访问 110 个任务。每局最多 50 步，按任务类别分块，
+跨类别保留 LoRA 和 AdamW 状态。以下命令分别启动 4B 实验。
 将配置文件名中的 `4b` 改为 `9b` 可运行对应的 Qwen3.5-9B 预设。
 
 ```bash
 .venv/bin/python -m alfworld.continual --config configs/continual-unseennopick-new-sft-4b-seed42.yaml
+.venv/bin/python -m alfworld.continual --config configs/continual-unseennopick-sdpo-4b-seed42.yaml
 .venv/bin/python -m alfworld.continual --config configs/continual-unseennopick-online-grpo-4b-seed42.yaml
 ```
 
@@ -599,6 +601,22 @@ NTP 更新也是模拟的。真正的参数更新由小型 Qwen3.5 测试验证�
 对全部有效回复的 reasoning、action 和 EOS 按 token 等权计算 loss。
 无效回复保留在上下文中。失败、无有效目标或推理前缀曾被截断时跳过更新。
 默认对同一条完整序列更新两次。训练前检查 Qwen 历史回复的模板与推理前缀一致。
+
+### SDPO（单 rollout）
+
+`sdpo` 每题 greedy 一次，整局结束后按 [SDPO 论文](https://arxiv.org/abs/2601.20802)
+式 (1) 和表 2 做自蒸馏。ALFWorld 的多轮适配只给 teacher 增加以下前缀。
+
+- 成功时，每轮共享本局按顺序拼接的全部原始回复，包含无效回复。
+- 失败时，每轮只提供该轮实际返回的反馈（含格式错误提示）及终局失败原因。
+
+Teacher 保留当前 LoRA，每次优化前在无梯度模式下重新计算。Student 使用原始推理输入，
+两者沿用同一生成序列。按全局回复 token 等权平均全词表 `KL(student || teacher)`，
+包含实际生成的 EOS。没有回复 token 时跳过。无需额外生成，不使用 EMA、trust-region 或回放。
+
+预设复用 `ascent` 配置块，要求 `kl_direction: reverse`。LoRA 采用 all-linear（排除
+`lm_head`），rank 16，alpha 32，学习率 1e-5，每局两次更新。`update.json` 记录
+teacher 前缀、逐轮 KL 和优化步骤。`episodes.csv` 汇总每局 loss 和更新次数。
 
 ### Online GRPO / TTRL
 

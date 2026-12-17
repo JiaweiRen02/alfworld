@@ -505,7 +505,7 @@ def run(config, resume=False, backend_factory=make_backend, env_factory=TextEnvi
                            "reasoning_characters": sum(len(s["reasoning"] or "") for s in episode.steps),
                            "generation_seconds": sum(s["generation_seconds"] for s in episode.steps),
                            "training_seconds": update.get("seconds", 0.0) if update else 0.0}
-                if config.method in ("online-grpo", "new-sft"):
+                if config.method in ("online-grpo", "new-sft", "sdpo"):
                     summary.update(group_stats, optimizer_steps=update["optimizer_steps"], loss=update["loss"])
                 if config.buckets.dmpo:
                     summary.update(preference_bucket_size=len(method.preference_bucket),

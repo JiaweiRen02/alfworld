@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--replay", action=argparse.BooleanOptionalAction, default=None,
                         help="Retry previous failures after each ASCENT episode and distill each recovery")
     parser.add_argument("--kl-direction", choices=["forward", "reverse"],
-                        help="ASCENT/ASCENT+ICL/TT-OPSD KL direction (default: forward)")
+                        help="Distillation KL direction (SDPO requires reverse)")
     parser.add_argument("--replay-buffer-size", type=int,
                         help="ASCENT successful training episodes to retain, including current (default: 1)")
     parser.add_argument("--replay-batch-size", type=int,
@@ -52,7 +52,7 @@ def main():
     parser.add_argument("--cheatsheet-max-new-tokens", type=int,
                         help="DC curator output budget (default: 2048 tokens)")
     parser.add_argument("--device")
-    parser.add_argument("--devices", nargs="+", help="Inference or ASCENT/TT-OPSD layer sharding, e.g. cuda:0 cuda:1")
+    parser.add_argument("--devices", nargs="+", help="Inference or distillation layer sharding, e.g. cuda:0 cuda:1")
     parser.add_argument("--gpu-memory-gib", nargs="+", type=float,
                         help="Per-device PyTorch allocator caps for --devices")
     parser.add_argument("--backend", choices=["hf", "mock"])
@@ -76,8 +76,8 @@ def main():
             parser.error("--replay-batch-size requires ascent or ascent-icl")
         config.ascent.replay_batch_size = args.replay_batch_size
     if args.kl_direction is not None:
-        if (args.method or config.method) not in ("ascent", "ascent-icl", "ascent-buckets", "tt-opsd"):
-            parser.error("--kl-direction requires ascent, ascent-icl, ascent-buckets, or tt-opsd")
+        if (args.method or config.method) not in ("ascent", "ascent-icl", "ascent-buckets", "tt-opsd", "sdpo"):
+            parser.error("--kl-direction requires a distillation method")
         config.ascent.kl_direction = args.kl_direction
     for name in ("method", "action_mode", "output_dir", "max_steps", "window_episodes", "checkpoint_interval",
                  "cheatsheet_max_new_tokens", "memory_scope", "icl_success_only", "icl_nothing_happen_only",

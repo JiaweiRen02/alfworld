@@ -8,7 +8,7 @@ import yaml
 NTP_METHODS = ("history-ntp", "history-ntp-assistant", "history-ntp-assistant-success")
 ASCENT_METHODS = ("ascent", "ascent-icl", "ascent-buckets")
 SFT_METHODS = ("success-only-sft", "sft", "new-sft", "sft-negative-ul")
-METHODS = ("memoryless", "icl", "dc-cumulative", *NTP_METHODS, *ASCENT_METHODS, "tt-opsd",
+METHODS = ("memoryless", "icl", "dc-cumulative", *NTP_METHODS, *ASCENT_METHODS, "tt-opsd", "sdpo",
            *SFT_METHODS, "negative-ul", "projected-kl", "online-grpo")
 STREAM_SPLITS = ("valid_seen", "valid_unseen", "valid_seen_unseen", "valid_heat_place", "heat_place_200")
 
@@ -130,7 +130,7 @@ class Config:
     stream: StreamConfig = field(default_factory=StreamConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
-    ascent: AscentConfig = field(default_factory=AscentConfig)  # shared by ASCENT and TT-OPSD
+    ascent: AscentConfig = field(default_factory=AscentConfig)  # shared distillation optimizer
     buckets: BucketConfig = field(default_factory=BucketConfig)
     sft: SFTConfig = field(default_factory=SFTConfig)
     grpo: GRPOConfig = field(default_factory=GRPOConfig)
@@ -147,7 +147,7 @@ class Config:
 
     @property
     def is_distillation(self):
-        return self.is_ascent or self.is_tt_opsd
+        return self.is_ascent or self.is_tt_opsd or self.method == "sdpo"
 
     @property
     def is_ascent(self):
@@ -262,7 +262,7 @@ class Config:
             raise ValueError("projected_kl.optimizer_steps must be a positive integer")
         if self.model.devices:
             if self.trains_parameters and not self.is_distillation:
-                raise ValueError("Multi-GPU layer sharding supports inference methods, ASCENT and TT-OPSD only")
+                raise ValueError("Multi-GPU layer sharding supports inference and distillation methods only")
             if (len(self.model.devices) < 2 or len(set(self.model.devices)) != len(self.model.devices)
                     or any(not isinstance(d, str) or not d.startswith("cuda:")
                            or not d[5:].isdigit() for d in self.model.devices)):
@@ -344,16 +344,18 @@ class Config:
                 value = getattr(a, name)
                 if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                     raise ValueError(f"ascent.{name} must be a positive integer")
-            if self.is_tt_opsd and a.replay_buffer_size != 1:
+            if self.method == "sdpo" and a.kl_direction != "reverse":
+                raise ValueError("SDPO requires ascent.kl_direction=reverse")
+            if not self.is_ascent and a.replay_buffer_size != 1:
                 raise ValueError("ascent.replay_buffer_size > 1 requires ascent or ascent-icl")
             import math
             for name in ("learning_rate", "max_grad_norm", "weight_decay", "dropout"):
                 if not math.isfinite(getattr(a, name)):
                     raise ValueError(f"ascent.{name} must be finite")
             if a.learning_rate <= 0 or a.max_grad_norm <= 0 or a.weight_decay < 0:
-                raise ValueError("Invalid ASCENT/TT-OPSD optimizer configuration")
+                raise ValueError("Invalid distillation optimizer configuration")
             if a.dropout != 0:
-                raise ValueError("ASCENT/TT-OPSD requires dropout=0 for deterministic teacher/student matching")
+                raise ValueError("Distillation requires dropout=0 for deterministic teacher/student matching")
         return self
 
     def to_dict(self):

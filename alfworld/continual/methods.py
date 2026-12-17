@@ -287,7 +287,7 @@ class Method:
                     "generation_seconds": generation.seconds, "generation_truncated": generation.truncated,
                     "optimizer_steps": 0}
         elif self.config.is_distillation or self.config.method in SFT_METHODS:
-            if self.config.method not in ("sft", "sft-negative-ul") and not episode.outcome["success"]:
+            if self.config.method not in ("sft", "sft-negative-ul", "sdpo") and not episode.outcome["success"]:
                 return {"kind": "ascent" if self.config.is_ascent else self.config.method,
                         "skipped": True, "skip_reason": "unsuccessful_episode",
                         "optimizer_steps": 0, "seconds": 0.0, "loss": None,
